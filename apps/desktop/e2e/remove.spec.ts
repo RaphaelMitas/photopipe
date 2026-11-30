@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openShoot, openZell } from "./open-shoot";
+import { openShoot } from "./open-shoot";
 
 async function openLoupe(page: Page, url = "/") {
   await openShoot(page, "2026-07-12_zell", { url });
@@ -12,10 +12,7 @@ async function openLoupe(page: Page, url = "/") {
 test("a click marks something, Enter removes it, and undo and the row's delete take it back", async ({
   page,
 }) => {
-  await openZell(page);
-  await page.getByTestId("thumb").first().click();
-  const photo = page.getByTestId("loupe-image");
-  await expect(photo).toBeVisible();
+  const photo = await openLoupe(page);
   const rows = page.getByTestId("removal-row");
   const draft = page.getByTestId("removal-draft");
   const apply = page.getByTestId("remove-apply");
@@ -78,13 +75,19 @@ test("undo and Escape work on the marks before they touch anything saved", async
 test("without the model, Remove offers the download first", async ({
   page,
 }) => {
-  await openLoupe(page, "/?nofill");
+  const photo = await openLoupe(page, "/?nofill");
   await page.getByTestId("remove-add").click();
   await expect(page.getByTestId("remove-model")).toContainText("205 MB");
   await expect(page.getByTestId("remove-field")).toHaveCount(0);
+  await photo.click({ position: { x: 200, y: 150 } });
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("remove-model")).toBeVisible();
 
   await page.getByTestId("remove-download").click();
-  await expect(page.getByTestId("remove-field")).toBeVisible();
+  await expect(page.getByTestId("remove-field")).toContainText(
+    "Click what to remove",
+  );
+  await expect(page.getByTestId("removal-draft")).toHaveCount(0);
 });
 
 test("opening Remove lets go of the selected mask, and a new mask lets go of Remove", async ({

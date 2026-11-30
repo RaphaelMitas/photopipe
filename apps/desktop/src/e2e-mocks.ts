@@ -9,6 +9,7 @@ import {
   identityEdit,
   type Models,
   type Removal,
+  removalsKey,
   type Shoot,
 } from "./lib/core";
 import type { RootEntry } from "./lib/roots";
@@ -211,9 +212,13 @@ function fillModels(): Models {
   };
 }
 
-function keepRemovals(path: string, list: Removal[]) {
+function keepRemovals(path: string, replacing: Removal[], list: Removal[]) {
   const target = allImages().find((entry) => entry.path === path);
   if (!target) throw `unknown_image: ${path}`;
+  const expected = removalsKey({ list: replacing, readable: true });
+  if (removalsKey(target.removals) !== expected) {
+    throw `stale_removals: ${path} has other removals than expected`;
+  }
   target.removals = { list, readable: true };
   return { removals: target.removals };
 }
@@ -423,9 +428,9 @@ const E2E_HANDLERS: CoreHandlers = {
     return fillModels();
   },
   cancelModelDownload: fillModels,
-  removalDraft: () => ({ png: OPAQUE_PIXEL_PNG, merges: [], parts: 1 }),
+  removalDraft: () => ({ png: OPAQUE_PIXEL_PNG }),
   fillRemovals: ({ path, selections, replacing }) =>
-    keepRemovals(path, [
+    keepRemovals(path, replacing, [
       ...replacing,
       ...selections.map(() => ({
         id: `removal-${removalCount++}`,
@@ -437,7 +442,8 @@ const E2E_HANDLERS: CoreHandlers = {
       })),
     ]),
   cancelFill: () => ({}),
-  setRemovals: ({ path, removals }) => keepRemovals(path, removals),
+  setRemovals: ({ path, removals, replacing }) =>
+    keepRemovals(path, replacing, removals),
   render: ({ path, edit, viewport }) => {
     const unmasked =
       location.search.includes("nomodel") &&

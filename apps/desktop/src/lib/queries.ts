@@ -455,10 +455,10 @@ export function useRemovalWrites(shoot: string | null) {
       path: string,
       write: () => Promise<{ removals: Removals }>,
     ) => {
-      const written = await writeInOrder(path, write);
-      if (written) patchImage(queryClient, shoot, path, written);
+      const written = await writeAfterOthers(path, write);
+      patchImage(queryClient, shoot, path, written);
       void queryClient.invalidateQueries({ queryKey: imagesKey(shoot) });
-      return written?.removals.list ?? onDisk(path);
+      return written.removals.list;
     };
     return {
       set: (path: string, removals: Removal[]) =>
@@ -575,16 +575,13 @@ export function currentEdits(
 
 const writesByPath = new Map<string, Promise<unknown>>();
 
-function writeInOrder<T>(
+function writeAfterOthers<T>(
   path: string,
-  write: () => Promise<T>,
-): Promise<T | null> {
-  const run = async (): Promise<T | null> => {
-    const answer = await write();
-    return writesByPath.get(path) === settled ? answer : null;
-  };
+  write: (isLatest: () => boolean) => Promise<T>,
+): Promise<T> {
+  const run = (): Promise<T> => write(() => writesByPath.get(path) === settled);
   const done = (writesByPath.get(path) ?? Promise.resolve()).then(run, run);
-  const settled = done
+  const settled: Promise<void> = done
     .catch(() => undefined)
     .then(() => {
       if (writesByPath.get(path) === settled) writesByPath.delete(path);
@@ -592,6 +589,15 @@ function writeInOrder<T>(
   writesByPath.set(path, settled);
   return done;
 }
+
+const writeInOrder = <T>(
+  path: string,
+  write: () => Promise<T>,
+): Promise<T | null> =>
+  writeAfterOthers(path, async (isLatest) => {
+    const answer = await write();
+    return isLatest() ? answer : null;
+  });
 
 type PhotoField<V> = {
   mutationKey: string[];

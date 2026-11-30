@@ -162,7 +162,7 @@ const DEFINITIONS = {
   "remove.add": {
     label: "Remove something",
     group: "Loupe",
-    contexts: ["loupe"],
+    contexts: ["loupe", "remove"],
     keys: ["q"],
   },
   "remove.apply": {

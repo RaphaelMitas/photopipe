@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import type { ImageFile, MaskPoint, Removal } from "./core";
 import type { SelectionOwner } from "./useSelectionTool";
 
@@ -8,31 +9,38 @@ type Writes = {
   deleteRemoval: (path: string, kept: Removal[]) => Promise<void>;
 };
 
+export const reason = (error: unknown) =>
+  String(error).replace(/^[a-z_]+: /, "");
+
 export function useRemoveSession(
   loupePhoto: ImageFile | null,
   writes: Writes,
+  ready: boolean,
   panelOpen: boolean,
   onOpen: () => void,
 ) {
   const [openOn, setOpenOn] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, MaskPoint[][]>>({});
   const [filling, setFilling] = useState<string | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [refused, setRefused] = useState<{ path: string; why: string } | null>(
+    null,
+  );
 
   const path = loupePhoto?.path ?? null;
   const open = panelOpen && path !== null && openOn === path;
   if (openOn !== null && !open && filling === null) setOpenOn(null);
   const draft = (path && drafts[path]) || [];
-  const busy = filling !== null;
+  const busy = filling !== null || deleting;
 
   const setDraft = (next: MaskPoint[][]) => {
     if (!path) return;
-    setRefusal(null);
+    setRefused(null);
     setDrafts({ ...drafts, [path]: next });
   };
   const latest = draft.at(-1);
   const selecting: SelectionOwner | null =
-    open && !busy && loupePhoto?.removals.readable
+    open && ready && !busy && loupePhoto?.removals.readable
       ? {
           start: (point) => setDraft([...draft, [point]]),
           refines: latest
@@ -52,7 +60,7 @@ export function useRemoveSession(
     draft,
     filling: path !== null && filling === path,
     busy,
-    refusal,
+    refusal: refused?.path === path ? refused.why : null,
     selecting,
     toggle: () => {
       if (!path || busy) return;
@@ -73,14 +81,18 @@ export function useRemoveSession(
       return true;
     },
     fill: () => {
-      if (!path || busy || draft.length === 0) return;
+      if (!path || !ready || busy || draft.length === 0) return;
       setFilling(path);
-      setRefusal(null);
+      setRefused(null);
       writes
         .fillRemovals(path, draft)
         .then(
           () => setDrafts((kept) => ({ ...kept, [path]: [] })),
-          (error) => setRefusal(String(error)),
+          (error) => {
+            if (!String(error).startsWith("cancelled")) {
+              setRefused({ path, why: reason(error) });
+            }
+          },
         )
         .finally(() => setFilling(null));
     },
@@ -89,12 +101,18 @@ export function useRemoveSession(
     },
     remove: (removal: Removal) => {
       if (!loupePhoto || busy) return;
+      setDeleting(true);
       writes
         .deleteRemoval(
           loupePhoto.path,
           loupePhoto.removals.list.filter(({ id }) => id !== removal.id),
         )
-        .catch((error) => setRefusal(String(error)));
+        .catch((error) =>
+          toast.error("Could not delete the removal", {
+            description: reason(error),
+          }),
+        )
+        .finally(() => setDeleting(false));
     },
   };
 }

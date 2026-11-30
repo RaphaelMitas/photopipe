@@ -12,14 +12,6 @@ private func tempDir() throws -> URL {
     return dir
 }
 
-private func pixels(of image: CIImage, in area: CGRect) -> [Float] {
-    var pixels = [Float](repeating: 0, count: Int(area.width) * Int(area.height) * 4)
-    reader.render(
-        image, toBitmap: &pixels, rowBytes: Int(area.width) * 16, bounds: area, format: .RGBAf,
-        colorSpace: nil)
-    return pixels
-}
-
 private func keep(
     _ color: (Int, Int) -> [Float], width: Int, height: Int, at spot: (x: Int, y: Int),
     beside photo: URL
@@ -145,7 +137,7 @@ private func ownPixels(of stage: CIImage, at spot: (x: Int, y: Int), width: Int,
     let area = CGRect(
         x: CGFloat(spot.x), y: stage.extent.height - CGFloat(spot.y + height), width: CGFloat(width),
         height: CGFloat(height))
-    let own = pixels(of: stage, in: area)
+    let own = Fill.Plane(stage, in: area).values
     return { column, row in (0..<3).map { own[(row * width + column) * 4 + $0] } }
 }
 
@@ -204,6 +196,19 @@ private func ownPixels(of stage: CIImage, at spot: (x: Int, y: Int), width: Int,
         try hole([kept], edited, fullSize: false), try hole([], edited, fullSize: false)
     ).map(-)
     #expect(apart(offsetEdited, offsetUnedited) <= 2, "a preview follows the edit like the photo does")
+}
+
+@Test func aBlownOutRingGivesNoFitRatherThanOneTiedToTheExposureItWasFirstSeenAt() throws {
+    let blown = [Float](repeating: 2, count: 200 * 200 * 4)
+    let file = try Patch.file(width: 200, height: 200, rgbCoverage: blown)
+    let patch = try #require(Patch(file: file, width: 200, height: 200))
+    let drawn = DrawnPatch(
+        removal: Removal(id: "sky", patch: Patch.name(of: file), x: 50, y: 50, width: 200, height: 200),
+        patch: patch)
+    let sky = CIImage(color: CIColor(red: 2, green: 2, blue: 2))
+        .cropped(to: CGRect(x: 0, y: 0, width: 400, height: 400))
+
+    #expect(drawn.matrix(matching: sky, scale: 1) == nil)
 }
 
 @Test(arguments: [Int32(1), 3, 6, 8])

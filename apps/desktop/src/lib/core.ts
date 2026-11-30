@@ -382,7 +382,7 @@ export type CoreMethods = {
       selections: MaskPoint[][];
       maxPixel: number;
     };
-    result: { png: string; merges: string[]; parts: number };
+    result: { png: string };
   };
   fillRemovals: {
     params: {

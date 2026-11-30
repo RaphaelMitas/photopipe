@@ -1,17 +1,16 @@
 import { Button } from "@photopipe/ui/components/button";
 import { Kbd } from "@photopipe/ui/components/kbd";
 import { Progress } from "@photopipe/ui/components/progress";
-import { Plus, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import type { Edit, ImageFile } from "@/lib/core";
 import { useFillModel, useRemovalDraft } from "@/lib/queries";
 import { useShortcutLabel } from "@/lib/shortcuts";
-import type { RemoveSession } from "@/lib/useRemoveSession";
+import { type RemoveSession, reason } from "@/lib/useRemoveSession";
 import type { SelectionTool } from "@/lib/useSelectionTool";
+import { Action, AddButton, FieldHint } from "./MaskList";
 import { SelectionField } from "./SelectionField";
 
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
-
-const reason = (error: unknown) => String(error).replace(/^[a-z_]+: /, "");
 
 type Props = {
   image: ImageFile;
@@ -25,7 +24,7 @@ export function RemoveList({ image, edit, remove, select }: Props) {
   const applyKey = useShortcutLabel("remove.apply");
   const fill = useFillModel();
   const draft = useRemovalDraft(image, edit, remove.draft);
-  const refusal = remove.refusal ?? (draft.error ? reason(draft.error) : null);
+  const refusal = remove.refusal ?? (draft.error && reason(draft.error));
   if (!image.removals.readable) {
     return (
       <p
@@ -45,55 +44,41 @@ export function RemoveList({ image, edit, remove, select }: Props) {
           data-testid="removal-row"
           className="flex items-center rounded-md py-1 pointer-coarse:py-2 pr-1 pl-2 text-xs hover:bg-foreground/5"
         >
-          <span className="truncate">Removal {index + 1}</span>
-          <Button
-            variant="ghost"
-            size="icon"
-            data-testid="removal-delete"
-            aria-label={`Delete removal ${index + 1}`}
+          <span className="mr-auto truncate">Removal {index + 1}</span>
+          <Action
+            label={`Delete removal ${index + 1}`}
+            testid="removal-delete"
             disabled={remove.busy}
             onClick={() => remove.remove(removal)}
-            className="ml-auto size-5 pointer-coarse:size-9 text-muted-foreground [&_svg]:size-3 pointer-coarse:[&_svg]:size-4"
           >
             <Trash2 />
-          </Button>
+          </Action>
         </div>
       ))}
       {!remove.open ? (
-        <button
-          type="button"
-          data-testid="remove-add"
+        <AddButton
+          testid="remove-add"
+          shortcut={addKey}
           onClick={remove.toggle}
-          className="mt-1 flex w-full items-center gap-1.5 rounded-md border border-border border-dashed px-2 py-1 pointer-coarse:py-2 text-muted-foreground text-xs hover:border-muted-foreground hover:text-foreground"
         >
-          <Plus className="size-3" />
           Remove
-          {addKey && <Kbd className="ml-auto">{addKey}</Kbd>}
-        </button>
+        </AddButton>
       ) : fill.model?.state === "ready" ? (
         <div data-testid="remove-field" className="mt-1 flex flex-col gap-1.5">
           <SelectionField tool={select} />
-          <p className="flex items-center text-2xs text-muted-foreground">
+          <FieldHint onCancel={remove.filling ? remove.cancel : remove.close}>
             {remove.filling
               ? "Filling…"
               : remove.draft.length === 0
                 ? "Click what to remove"
                 : "Click more, or remove what is marked"}
-            <button
-              type="button"
-              aria-label="Cancel"
-              onClick={remove.filling ? remove.cancel : remove.close}
-              className="relative finger-target ml-auto"
-            >
-              <Kbd>esc</Kbd>
-            </button>
-          </p>
+          </FieldHint>
           {refusal && (
             <p
               data-testid="remove-refusal"
               className="text-2xs text-destructive"
             >
-              {reason(refusal)}
+              {refusal}
             </p>
           )}
           <Button

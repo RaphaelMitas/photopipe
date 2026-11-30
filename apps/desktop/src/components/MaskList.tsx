@@ -78,31 +78,67 @@ export function MaskList({
               </button>
             ))}
           </div>
-          <p className="flex items-center text-2xs text-muted-foreground">
+          <FieldHint onCancel={masks.cancel}>
             {select.mode ? "Pick one" : "Pick one, or click the photo"}
-            <button
-              type="button"
-              aria-label="Cancel"
-              onClick={masks.cancel}
-              className="relative finger-target ml-auto"
-            >
-              <Kbd>esc</Kbd>
-            </button>
-          </p>
+          </FieldHint>
         </div>
       ) : (
-        <button
-          type="button"
-          data-testid="mask-add"
+        <AddButton
+          testid="mask-add"
+          shortcut={addKey}
           onClick={masks.toggleField}
-          className="mt-1 flex w-full items-center gap-1.5 rounded-md border border-border border-dashed px-2 py-1 pointer-coarse:py-2 text-muted-foreground text-xs hover:border-muted-foreground hover:text-foreground"
         >
-          <Plus className="size-3" />
           Mask
-          {addKey && <Kbd className="ml-auto">{addKey}</Kbd>}
-        </button>
+        </AddButton>
       )}
     </div>
+  );
+}
+
+export function FieldHint({
+  onCancel,
+  children,
+}: {
+  onCancel: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <p className="flex items-center text-2xs text-muted-foreground">
+      {children}
+      <button
+        type="button"
+        aria-label="Cancel"
+        onClick={onCancel}
+        className="relative finger-target ml-auto"
+      >
+        <Kbd>esc</Kbd>
+      </button>
+    </p>
+  );
+}
+
+export function AddButton({
+  testid,
+  shortcut,
+  onClick,
+  children,
+}: {
+  testid: string;
+  shortcut: string | null;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testid}
+      onClick={onClick}
+      className="mt-1 flex w-full items-center gap-1.5 rounded-md border border-border border-dashed px-2 py-1 pointer-coarse:py-2 text-muted-foreground text-xs hover:border-muted-foreground hover:text-foreground"
+    >
+      <Plus className="size-3" />
+      {children}
+      {shortcut && <Kbd className="ml-auto">{shortcut}</Kbd>}
+    </button>
   );
 }
 
@@ -210,16 +246,18 @@ function MaskRow({ image, edit, mask, masks }: Props & { mask: Mask }) {
   );
 }
 
-function Action({
+export function Action({
   label,
   testid,
   active,
+  disabled,
   onClick,
   children,
 }: {
   label: string;
   testid: string;
   active?: boolean;
+  disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -231,6 +269,7 @@ function Action({
         data-testid={testid}
         aria-label={label}
         aria-pressed={active}
+        disabled={disabled}
         onClick={onClick}
         className={cn(
           "size-5 pointer-coarse:size-9 text-muted-foreground [&_svg]:size-3 pointer-coarse:[&_svg]:size-4",

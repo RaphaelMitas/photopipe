@@ -287,7 +287,7 @@ public final class Renderer: @unchecked Sendable {
             maxPixel: Masker.inputLongEdge, patches: [])
     }
 
-    private func matte(
+    func matte(
         for file: ImageFile, source: Mask.Source, points: [Mask.Point], inverted: Bool
     ) throws -> CIImage {
         let cut = try masker.matte(for: pixelStamp(of: file), source: source, points: points) {
@@ -374,15 +374,7 @@ public final class Renderer: @unchecked Sendable {
             guard let output else { throw RenderError.unreadable(file.path) }
             image = output
         } else {
-            guard
-                let source = CGImageSourceCreateWithURL(
-                    URL(fileURLWithPath: file.path) as CFURL, nil)
-            else {
-                throw RenderError.unreadable(file.path)
-            }
-            let base = CIImage(
-                cgImageSource: source, index: 0, options: [.applyOrientationProperty: true])
-            guard !base.extent.isEmpty else { throw RenderError.unreadable(file.path) }
+            let base = try decoded(file)
             let scale = Self.sourceScale(
                 for: edit, orientedSize: base.extent.size, maxPixel: maxPixel, viewport: viewport)
             let filled = patches.reduce(base) { $1.drawn(over: $0, scale: 1) }
@@ -406,22 +398,19 @@ public final class Renderer: @unchecked Sendable {
         return Self.framed(graded(image, edit), edit, viewport: viewport)
     }
 
-    func linearStage(of file: ImageFile, drawing removals: [Removal]) throws -> CIImage {
-        let patches = removals.compactMap { removal in
-            shelf.patch(for: removal, besidePhotoAt: file.path).map {
-                DrawnPatch(removal: removal, patch: $0)
-            }
-        }
-        guard patches.count == removals.count else { throw RemovalsNotDrawn() }
+    private func decoded(_ file: ImageFile) throws -> CIImage {
+        guard
+            let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: file.path) as CFURL, nil)
+        else { throw RenderError.unreadable(file.path) }
+        let base = CIImage(
+            cgImageSource: source, index: 0, options: [.applyOrientationProperty: true])
+        guard !base.extent.isEmpty else { throw RenderError.unreadable(file.path) }
+        return base
+    }
+
+    func linearStage(of file: ImageFile, drawing patches: [DrawnPatch]) throws -> CIImage {
         guard file.isRaw else {
-            guard
-                let source = CGImageSourceCreateWithURL(
-                    URL(fileURLWithPath: file.path) as CFURL, nil)
-            else { throw RenderError.unreadable(file.path) }
-            let base = CIImage(
-                cgImageSource: source, index: 0, options: [.applyOrientationProperty: true])
-            guard !base.extent.isEmpty else { throw RenderError.unreadable(file.path) }
-            return patches.reduce(base) { $1.drawn(over: $0, scale: 1) }
+            return patches.reduce(try decoded(file)) { $1.drawn(over: $0, scale: 1) }
         }
         let filter = try makeFilter(for: file).filter
         let stage = PatchStage()
@@ -445,8 +434,12 @@ public final class Renderer: @unchecked Sendable {
         stage.turn = Int32(turn.rawValue)
         stage.draw = { [shelf] upright in
             patches.reduce(upright) { image, patch in
-                let unexposed = shelf.fit(for: "\(fitKey)|\(patch.removal.patch)") {
-                    patch.matrix(matching: upright, scale: scale).map { $0 / gain }
+                let removal = patch.removal
+                let unexposed = shelf.fit(
+                    for: "\(fitKey)|\(removal.patch)@\(removal.x),\(removal.y)"
+                ) {
+                    patch.matrix(matching: image, scale: scale)?.map { $0 / gain }
+                        ?? DrawnPatch.identity
                 }
                 return patch.drawn(over: image, scale: scale, matrix: unexposed.map { $0 * gain })
             }

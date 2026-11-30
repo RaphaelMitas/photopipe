@@ -71,6 +71,7 @@ import {
   useCanMask,
   useEnriched,
   useExportJobs,
+  useFillModel,
   useImages,
   useLibrarySync,
   useReveal,
@@ -480,21 +481,19 @@ export default function App() {
   };
   const crop = useCropSession(loupePhoto, loupeEdit, changeEdit);
   const cropping = crop.draft !== null;
-  const ownMasks = useMaskSession(loupePhoto, loupeEdit, changeEdit, editOpen);
-  const remove = useRemoveSession(loupePhoto, writes, editOpen, () =>
-    ownMasks.select(null),
+  const fillReady = useFillModel().model?.state === "ready";
+  const closeRemove = useRef(() => {});
+  const masks = useMaskSession(
+    loupePhoto,
+    loupeEdit,
+    changeEdit,
+    editOpen,
+    () => closeRemove.current(),
   );
-  const masks = {
-    ...ownMasks,
-    toggleField: () => {
-      remove.close();
-      ownMasks.toggleField();
-    },
-    select: (id: string | null) => {
-      if (id !== null) remove.close();
-      ownMasks.select(id);
-    },
-  };
+  const remove = useRemoveSession(loupePhoto, writes, fillReady, editOpen, () =>
+    masks.select(null),
+  );
+  closeRemove.current = remove.close;
   const select = useSelectionTool(remove.selecting ?? masks.selecting);
   const canMask = useCanMask();
 
@@ -677,8 +676,9 @@ export default function App() {
       setSheetContext(activeContext());
       setSheetOpen(true);
     },
-    "history.undo": () => remove.undo() || (openShoot ? travel("undo") : false),
-    "history.redo": () => (openShoot ? travel("redo") : false),
+    "history.undo": () =>
+      remove.busy || remove.undo() || (openShoot ? travel("undo") : false),
+    "history.redo": () => remove.busy || (openShoot ? travel("redo") : false),
     "history.show": () => (openShoot ? setHistoryOpen((open) => !open) : false),
     "settings.copy": () => (copySource ? copySettings(copySource) : false),
     "settings.paste": () => (openShoot ? pasteSettings(pasteTargets) : false),

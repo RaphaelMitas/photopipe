@@ -10,7 +10,7 @@ struct Patch: Sendable {
 
     static let ring = 48
     private static let magic = Data("PPP1".utf8)
-    private static let headerBytes = 12
+    static let headerBytes = 12
     private static let halfOne: UInt16 = 0x3C00
 
     let width: Int
@@ -104,7 +104,7 @@ final class PatchShelf: @unchecked Sendable {
             return known.width == removal.width && known.height == removal.height ? known : nil
         }
         let url = Removals.patchURL(removal.patch, forImagePath: path)
-        let expected = 12 + removal.width * removal.height * 8
+        let expected = Patch.headerBytes + removal.width * removal.height * 8
         guard let handle = try? FileHandle(forReadingFrom: url),
             let file = try? handle.read(upToCount: expected + 1),
             Patch.name(of: file) == removal.patch,
@@ -150,8 +150,7 @@ struct DrawnPatch {
     let removal: Removal
     let patch: Patch
 
-    private static let reader = CIContext(options: [.cacheIntermediates: false])
-    private static let identity: [Float] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    static let identity: [Float] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
 
     func frame(in extent: CGRect, scale: CGFloat) -> CGRect {
         CGRect(
@@ -194,14 +193,14 @@ struct DrawnPatch {
         ).cropped(to: base.extent)
     }
 
-    func matrix(matching base: CIImage, scale: CGFloat) -> [Float] {
+    func matrix(matching base: CIImage, scale: CGFloat) -> [Float]? {
         let sigma = max(0.5, 3 * scale)
         func soft(_ image: CIImage) -> CIImage {
             image.clampedToExtent().applyingGaussianBlur(sigma: sigma)
         }
         let area = frame(in: base.extent, scale: scale).insetBy(dx: 2, dy: 2).integral
             .intersection(base.extent)
-        guard area.width >= 1, area.height >= 1 else { return Self.identity }
+        guard area.width >= 1, area.height >= 1 else { return nil }
         let outside = coverage(in: base.extent, scale: scale).applyingFilter(
             "CIColorMatrix",
             parameters: [
@@ -209,9 +208,11 @@ struct DrawnPatch {
                 "inputBiasVector": CIVector(x: 1, y: 0, z: 0, w: 0),
             ]
         ).applyingFilter("CIColorClamp")
-        let kept = Self.pixels(of: soft(placed(patch.colorImage, in: base.extent, scale: scale)), in: area)
-        let ring = Self.pixels(of: soft(outside), in: area)
-        let now = Self.pixels(of: soft(base), in: area)
+        let kept = Fill.Plane(
+            soft(placed(patch.colorImage, in: base.extent, scale: scale)), in: area
+        ).values
+        let ring = Fill.Plane(soft(outside), in: area).values
+        let now = Fill.Plane(soft(base), in: area).values
 
         var keptSquared = [Double](repeating: 0, count: 9)
         var nowByKept = [Double](repeating: 0, count: 9)
@@ -232,7 +233,7 @@ struct DrawnPatch {
                 }
             }
         }
-        guard samples > 0, keptSum.allSatisfy({ $0 > 0 }) else { return Self.identity }
+        guard samples > 0, keptSum.allSatisfy({ $0 > 0 }) else { return nil }
         let gains = (0..<3).map { nowSum[$0] / keptSum[$0] }
         guard samples >= 50 else {
             return [Float(gains[0]), 0, 0, 0, Float(gains[1]), 0, 0, 0, Float(gains[2])]
@@ -242,19 +243,11 @@ struct DrawnPatch {
             keptSquared[axis * 4] += pull
             nowByKept[axis * 4] += pull * gains[axis]
         }
-        guard let inverse = Self.inverted(keptSquared) else { return Self.identity }
+        guard let inverse = Self.inverted(keptSquared) else { return nil }
         return (0..<9).map { cell in
             let (row, column) = (cell / 3, cell % 3)
             return Float((0..<3).reduce(0) { $0 + nowByKept[row * 3 + $1] * inverse[$1 * 3 + column] })
         }
-    }
-
-    private static func pixels(of image: CIImage, in area: CGRect) -> [Float] {
-        var pixels = [Float](repeating: 0, count: Int(area.width) * Int(area.height) * 4)
-        reader.render(
-            image, toBitmap: &pixels, rowBytes: Int(area.width) * 16, bounds: area, format: .RGBAf,
-            colorSpace: nil)
-        return pixels
     }
 
     private static func inverted(_ m: [Double]) -> [Double]? {

@@ -26,7 +26,7 @@ public final class LibraryService: @unchecked Sendable {
     private var snapshot = LibrarySnapshot.empty
     private var removalsSeen: [String: (mtime: Double, sidecarMtime: Double, removals: Removals)] =
         [:]
-    private var stoppedFills: Set<String> = []
+    private var runningFills: [String: UUID] = [:]
     private var root: String?
     private var rootRequests = 0
     private var generation = 0
@@ -649,7 +649,15 @@ public final class LibraryService: @unchecked Sendable {
         path: String, edit: Edit, selections: [[Mask.Point]], maxPixel: Int
     ) throws -> Renderer.RemovalDraft {
         try renderer.removalDraft(
-            file: drawnRecord(path: path), edit: edit, selections: selections, maxPixel: maxPixel)
+            file: drawnRecord(path: path), edit: edit, selections: try sane(selections),
+            maxPixel: maxPixel)
+    }
+
+    private func sane(_ selections: [[Mask.Point]]) throws -> [[Mask.Point]] {
+        guard selections.count <= Removals.limit,
+            selections.allSatisfy({ $0.count <= Mask.clickLimit })
+        else { throw ServiceError.invalidRemovals("too many clicks in one go") }
+        return selections
     }
 
     public func fillRemovals(
@@ -660,12 +668,16 @@ public final class LibraryService: @unchecked Sendable {
         let onDisk = XMP.read(file: image).removals
         guard onDisk.readable else { throw ServiceError.unreadableRemovals(image.path) }
         guard onDisk.list == expected else { throw ServiceError.staleRemovals(image.path) }
-        lock.withLock { _ = stoppedFills.remove(image.path) }
+        let fill = UUID()
+        lock.withLock { runningFills[image.path] = fill }
+        defer { lock.withLock { if runningFills[image.path] == fill { runningFills[image.path] = nil } } }
+        let cancelled = { self.lock.withLock { self.runningFills[image.path] != fill } }
         let (made, replaced) = try modelStore.lend(ModelEntry.fillHole.id) { model in
-            try renderer.fill(selections, in: image.with(removals: onDisk), with: model) {
-                self.lock.withLock { self.stoppedFills.contains(image.path) }
-            }
+            try renderer.fill(
+                try sane(selections), in: image.with(removals: onDisk), with: model,
+                cancelled: cancelled)
         }
+        guard !cancelled() else { throw Fill.FillError.cancelled }
         try FileManager.default.createDirectory(
             at: Removals.folder(forImagePath: image.path), withIntermediateDirectories: true)
         for patch in made {
@@ -686,7 +698,7 @@ public final class LibraryService: @unchecked Sendable {
 
     public func cancelFill(shoot shootName: String, path: String) throws {
         let image = try images(inShoot: shootName, paths: [path])[0]
-        lock.withLock { _ = stoppedFills.insert(image.path) }
+        lock.withLock { runningFills[image.path] = nil }
     }
 
     static func projectFolder(name: String) throws -> String {

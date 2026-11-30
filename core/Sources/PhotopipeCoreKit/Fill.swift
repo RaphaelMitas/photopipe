@@ -8,6 +8,7 @@ enum Fill {
         case tooLarge
         case tooManyParts
         case cancelled
+        case listFull
 
         var wire: ResponseError {
             switch self {
@@ -19,6 +20,8 @@ enum Fill {
                 ResponseError(
                     code: "too_many_parts", message: "Too many separate things to remove at once")
             case .cancelled: ResponseError(code: "cancelled", message: "Cancelled")
+            case .listFull:
+                ResponseError(code: "list_full", message: "This photo cannot hold more removals")
             }
         }
     }
@@ -283,24 +286,13 @@ enum Fill {
         value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
     }
 
-    private static func gray(_ values: [Float], width: Int, height: Int) throws -> CGImage {
-        let bytes = values.map { UInt8(max(0, min(255, ($0 * 255).rounded()))) }
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
-            let image = CGImage(
-                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
-                bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
-                bitmapInfo: CGBitmapInfo(rawValue: 0), provider: provider, decode: nil,
-                shouldInterpolate: false, intent: .defaultIntent)
-        else { throw LaMa.FillError.maskUndrawable }
-        return image
-    }
-
     struct Hole {
         let window: CGRect
         let width: Int
         let height: Int
-        let region: [Bool]
+        let region: Grid
         let cover: [Float]
+        let share: [Float]
         let frame: (left: Int, top: Int, width: Int, height: Int)
 
         init?(_ group: Group, in plan: Plan) {
@@ -311,16 +303,17 @@ enum Fill {
                 by: CGAffineTransform(
                     scaleX: plan.full.width / plan.grid.width,
                     y: plan.full.height / plan.grid.height))
-            let grid = Grid(stretched, in: window)
-            region = grid.cells
+            let region = Grid(stretched, in: window)
+            self.region = region
             let soft = Plane(
-                grid.image.clampedToExtent().applyingGaussianBlur(sigma: Fill.feather / 2),
-                in: grid.extent)
+                region.image.clampedToExtent().applyingGaussianBlur(sigma: Fill.feather / 2),
+                in: region.extent)
             let cover = (0..<width * height).map { cell -> Float in
                 let value = min(1, 2 * soft.values[cell * 4])
                 return value < 1.0 / 255 ? 0 : value
             }
             self.cover = cover
+            share = (0..<width * height).map { region.cells[$0] ? 1 : cover[$0] }
             var covered = Grid(width: width, height: height)
             covered.cells = cover.map { $0 > 0 }
             guard let box = covered.box else { return nil }
@@ -359,7 +352,11 @@ enum Fill {
             let crop = reader.createCGImage(
                 lit.image, from: lit.area, format: .RGBA8, colorSpace: sRGB)
         else { throw LaMa.FillError.maskUndrawable }
-        let mask = try gray(hole.region.map { $0 ? 1 : 0 }, width: width, height: height)
+        guard
+            let mask = reader.createCGImage(
+                hole.region.image, from: lit.area, format: .L8,
+                colorSpace: CGColorSpaceCreateDeviceGray())
+        else { throw LaMa.FillError.maskUndrawable }
         let painted = Plane(try LaMa.fill(crop, hole: mask, with: model), in: lit.area)
 
         let anchor = (0..<3).map { channel -> Float in
@@ -371,7 +368,7 @@ enum Fill {
             return ratios.isEmpty ? 1 : ratios.sorted()[ratios.count / 2]
         }
         var filled = photo
-        for cell in 0..<width * height where hole.region[cell] || hole.cover[cell] > 0 {
+        for cell in 0..<width * height where hole.share[cell] > 0 {
             for channel in 0..<3 {
                 filled.values[cell * 4 + channel] =
                     painted.values[cell * 4 + channel] / gain * anchor[channel]
@@ -423,7 +420,7 @@ enum Fill {
         let shownPhoto = displayed(photo, gain: gain)
         let softPhoto = shownPhoto.blurred(2.5)
 
-        var clean = (0..<width * height).map { hole.cover[$0] == 0 && !hole.region[$0] }
+        var clean = hole.share.map { $0 == 0 }
         for _ in 0..<2 {
             var shrunk = clean
             for row in 1..<height - 1 {
@@ -465,7 +462,7 @@ enum Fill {
         var random = Seeded(state: 11)
         for top in stride(from: 0, to: height - block, by: step) {
             for left in stride(from: 0, to: width - block, by: step) {
-                guard !every(left, top, { !hole.region[$0] && hole.cover[$0] == 0 }) else { continue }
+                guard !every(left, top, { hole.share[$0] == 0 }) else { continue }
                 let wanted = mean(softFill, left, top)
                 var best: (left: Int, top: Int)?
                 var bestScore = Float.infinity
@@ -501,8 +498,8 @@ enum Fill {
             }
         }
         for cell in 0..<width * height
-        where (hole.region[cell] || hole.cover[cell] > 0) && weight[cell] > 0 {
-            let share = max(hole.cover[cell], hole.region[cell] ? 1 : 0)
+        where hole.share[cell] > 0 && weight[cell] > 0 {
+            let share = hole.share[cell]
             for channel in 0..<3 {
                 let soft = softFill.values[cell * 4 + channel]
                 let own = shownFill.values[cell * 4 + channel] - soft
@@ -523,7 +520,7 @@ enum Fill {
                 ring[channel].append(shown.values[cell * 4 + channel] - soft.values[cell * 4 + channel])
             }
         }
-        for cell in 0..<width * height where hole.region[cell] {
+        for cell in 0..<width * height where hole.region.cells[cell] {
             for channel in 0..<3 {
                 inside[channel].append(
                     shown.values[cell * 4 + channel] - soft.values[cell * 4 + channel])
@@ -548,8 +545,8 @@ enum Fill {
         let shaped = noise.blurred(0.6)
         let level = spread(stride(from: 0, to: width * height, by: 7).map { shaped.values[$0 * 4] })
         guard level > 0 else { return }
-        for cell in 0..<width * height where hole.region[cell] || hole.cover[cell] > 0 {
-            let share = max(hole.cover[cell], hole.region[cell] ? 1 : 0)
+        for cell in 0..<width * height where hole.share[cell] > 0 {
+            let share = hole.share[cell]
             for channel in 0..<3 {
                 let value =
                     shown.values[cell * 4 + channel]
@@ -563,23 +560,18 @@ enum Fill {
 extension Renderer {
     public struct RemovalDraft: Encodable, Sendable {
         public let png: Data
-        public let merges: [String]
-        public let parts: Int
     }
 
     func removalPlan(for file: ImageFile, selections: [[Mask.Point]]) throws -> Fill.Plan {
         let kept = patches(of: file)
         guard kept.complete else { throw RemovalsNotDrawn() }
         let full = CGRect(origin: .zero, size: try uprightSize(of: file))
-        let photo = try masker.brightPhoto(for: pixelStamp(of: file)) { try neutral(for: file) }
-        let grid = photo.extent
-        var picked = Fill.Grid(width: Int(grid.width), height: Int(grid.height))
-        for points in selections where !points.isEmpty {
-            let matte = Self.without(
-                kept.drawn, in: try masker.found(in: photo, source: .click, points: points),
-                fullLongEdge: max(full.width, full.height))
-            picked.add(Fill.Grid(matte, in: grid).withoutSpecks())
+        let mattes = try selections.filter { !$0.isEmpty }.map { points in
+            try matte(for: file, source: .click, points: points, inverted: false)
         }
+        guard let grid = mattes.first?.extent else { throw Fill.FillError.nothingToRemove }
+        var picked = Fill.Grid(width: Int(grid.width), height: Int(grid.height))
+        for matte in mattes { picked.add(Fill.Grid(matte, in: grid).withoutSpecks()) }
         let holes = kept.drawn.map { patch in
             (
                 patch.removal,
@@ -595,8 +587,7 @@ extension Renderer {
     ) throws -> RemovalDraft {
         let plan = try removalPlan(for: file, selections: selections)
         return RemovalDraft(
-            png: try overlayPNG(of: plan.hole.image, framing: edit, maxPixel: maxPixel),
-            merges: plan.groups.flatMap { $0.replaces.map(\.id) }, parts: plan.groups.count)
+            png: try overlayPNG(of: plan.hole.image, framing: edit, maxPixel: maxPixel))
     }
 
     func fill(
@@ -605,9 +596,13 @@ extension Renderer {
     ) throws -> (made: [Fill.Made], replaced: [Removal]) {
         let plan = try removalPlan(for: file, selections: selections)
         let replaced = plan.groups.flatMap(\.replaces)
-        let stage = try linearStage(
-            of: file,
-            drawing: file.removals.list.filter { old in !replaced.contains { $0.id == old.id } })
+        let staying = patches(of: file).drawn.filter { old in
+            !replaced.contains { $0.id == old.removal.id }
+        }
+        guard staying.count + plan.groups.count <= Removals.limit else {
+            throw Fill.FillError.listFull
+        }
+        let stage = try linearStage(of: file, drawing: staying)
         let made = try plan.groups.map { group in
             guard !cancelled() else { throw Fill.FillError.cancelled }
             guard let hole = Fill.Hole(group, in: plan) else {
