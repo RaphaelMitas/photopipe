@@ -153,12 +153,12 @@ private func ownPixels(of stage: CIImage, at spot: (x: Int, y: Int), width: Int,
     let spot = (x: 3000, y: 2000)
     let own = ownPixels(of: stage, at: spot, width: width, height: height)
     let kept = try keep(own, width: width, height: height, at: spot, beside: raw)
-    let tinted = try keep(
+    let dimmed = try keep(
         { column, row in
             let ring =
                 !(Patch.ring..<width - Patch.ring).contains(column)
                 || !(Patch.ring..<height - Patch.ring).contains(row)
-            return ring ? own(column, row) : zip(own(column, row), [2, 1, 1]).map(*)
+            return ring ? own(column, row) : own(column, row).map { $0 / 4 }
         }, width: width, height: height, at: spot, beside: raw)
     let defaults = try #require(try renderer.rawDefaults(for: try image(raw)))
     let edited = Edit(
@@ -186,8 +186,13 @@ private func ownPixels(of stage: CIImage, at spot: (x: Int, y: Int), width: Int,
     }
 
     let bare = try hole([], edited, fullSize: true)
-    #expect(apart(try hole([kept], edited, fullSize: true), bare) <= 2)
-    #expect(try hole([tinted], edited, fullSize: true)[0] > bare[0] + 15)
+    let followed = try hole([kept], edited, fullSize: true)
+    #expect(apart(followed, bare) <= 2, "\(followed) against \(bare)")
+    let unedited = try hole([], .identity, fullSize: true)
+    let darker = try hole([dimmed], .identity, fullSize: true)
+    #expect(
+        apart(darker, unedited) > 15,
+        "the patch is what is drawn, not the photo: \(darker) against \(unedited)")
 
     let offsetUnedited = zip(
         try hole([kept], .identity, fullSize: false), try hole([], .identity, fullSize: false)
