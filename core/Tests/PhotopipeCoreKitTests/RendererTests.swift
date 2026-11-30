@@ -1914,3 +1914,44 @@ private func roughMask(white: [CGRect], in photo: CGRect) -> RoughMask {
         try abs(meanLuminance(of: masked, region: right) - meanLuminance(of: plain, region: right))
             <= 1)
 }
+
+private func ioSurfaceCount() throws -> Int {
+    let vmmap = Process()
+    vmmap.executableURL = URL(fileURLWithPath: "/usr/bin/vmmap")
+    vmmap.arguments = ["--summary", "\(ProcessInfo.processInfo.processIdentifier)"]
+    let output = Pipe()
+    vmmap.standardOutput = output
+    vmmap.standardError = FileHandle.nullDevice
+    try vmmap.run()
+    let summary = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    vmmap.waitUntilExit()
+    let row = try #require(
+        summary.split(separator: "\n").first { $0.split(separator: " ").first == "IOSurface" })
+    return try #require(row.split(separator: " ").last.flatMap { Int($0) })
+}
+
+@Test func maskingRawAfterRawLeavesNoSurfacesBehind() throws {
+    guard let fixture = rawFixture("sony-a7iv.arw") else { return }
+    let cacheDir = tempCacheDir()
+    let out = tempCacheDir()
+    defer {
+        try? FileManager.default.removeItem(at: cacheDir)
+        try? FileManager.default.removeItem(at: out)
+    }
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    let renderer = Renderer(cacheDir: cacheDir, segment: leftHalf)
+    let edit = Edit(masks: [Mask(id: "a", source: .subject, adjust: LocalAdjust(exposure: 1))])
+    func export(_ photos: Range<Int>) throws {
+        for index in photos {
+            let raw = out.appendingPathComponent("\(index).arw")
+            try FileManager.default.copyItem(at: fixture, to: raw)
+            try renderer.exportJPEG(
+                file: imageFile(for: raw), edit: edit, quality: 0.9,
+                to: out.appendingPathComponent("\(index).jpg"), longEdge: 512)
+        }
+    }
+    try export(0..<4)
+    let warmedUp = try ioSurfaceCount()
+    try export(4..<8)
+    #expect(try ioSurfaceCount() - warmedUp < 100)
+}
