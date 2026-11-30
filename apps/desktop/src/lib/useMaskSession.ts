@@ -5,9 +5,10 @@ import {
   identityAdjust,
   type LocalAdjust,
   type Mask,
-  type MaskPoint,
   type MaskShape,
+  shapeKey,
 } from "./core";
+import type { SelectionOwner } from "./useSelectionTool";
 
 type Stored = {
   path: string;
@@ -68,6 +69,30 @@ export function useMaskSession(
     return id;
   };
 
+  const refines = target?.source === "click" ? target : null;
+  const selecting: SelectionOwner | null =
+    creating || refines
+      ? {
+          id: target?.id ?? "",
+          key: `${creating}|${target ? shapeKey(target) : ""}`,
+          refines,
+          starts: creating,
+          start: (point) => {
+            const id = append({
+              source: "click",
+              inverted: false,
+              points: [point],
+            });
+            patch({ target: id, flash: id });
+          },
+          refine: (point) => {
+            if (!refines) return;
+            change(refines.id, { points: [...refines.points, point] });
+            patch({ flash: refines.id });
+          },
+        }
+      : null;
+
   const held: MaskShape | null =
     (creating ? current?.chip : null) ??
     byId(current?.row) ??
@@ -76,6 +101,7 @@ export function useMaskSession(
   return {
     target,
     creating,
+    selecting,
     shown: held ?? byId(flash),
     fading: held === null,
     toggleField: () => patch({ creating: !creating, chip: null }),
@@ -85,14 +111,6 @@ export function useMaskSession(
     add: (shape: MaskShape) => {
       const id = append(shape);
       patch({ target: id, creating: false, chip: null, flash: id });
-    },
-    click: (point: MaskPoint) => {
-      const id = append({ source: "click", inverted: false, points: [point] });
-      patch({ target: id, flash: id });
-    },
-    refine: (mask: Mask, point: MaskPoint) => {
-      change(mask.id, { points: [...mask.points, point] });
-      patch({ flash: mask.id });
     },
     select: (id: string | null) =>
       patch({ target: id, creating: false, chip: null, flash: id }),

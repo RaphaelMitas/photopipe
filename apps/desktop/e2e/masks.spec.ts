@@ -154,6 +154,55 @@ test("a click on the photo becomes a mask, and Shift-click refines it without ad
   await expect(history).toHaveCount(4);
 });
 
+test("Add and Subtract refine the selected click mask with plain clicks, and stay off for a Subject mask", async ({
+  page,
+}) => {
+  await openZell(page);
+  await page.getByTestId("thumb").first().click();
+  const photo = page.getByTestId("loupe-image");
+  const rows = page.getByRole("button", { name: "Object", exact: true });
+  const add = page.getByTestId("selection-add");
+  const subtract = page.getByTestId("selection-subtract");
+  const history = page.getByTestId("history-popover").getByRole("button");
+  await expect(photo).toBeVisible();
+  await expect(add).toHaveCount(0);
+
+  await page.keyboard.press("m");
+  await photo.click({ position: { x: 200, y: 150 } });
+  await page.keyboard.press("Escape");
+  await expect(rows).toHaveCount(1);
+  await expect(add).toHaveAttribute("aria-pressed", "false");
+
+  await add.click();
+  await expect(add).toHaveAttribute("aria-pressed", "true");
+  await photo.hover({ position: { x: 260, y: 150 } });
+  await expect(page.getByTestId("mask-preview")).toBeVisible();
+  await photo.click({ position: { x: 260, y: 150 } });
+  await expect(rows).toHaveCount(1);
+  await expect(add).toHaveAttribute("aria-pressed", "true");
+
+  await subtract.click();
+  await expect(add).toHaveAttribute("aria-pressed", "false");
+  await photo.click({ position: { x: 300, y: 150 } });
+  await expect(rows).toHaveCount(1);
+  await page.getByTestId("history-toggle").click();
+  await expect(history).toHaveCount(4);
+  await page.keyboard.press("Escape");
+
+  await subtract.click();
+  await expect(subtract).toHaveAttribute("aria-pressed", "false");
+  await photo.click({ position: { x: 320, y: 150 } });
+  await photo.hover({ position: { x: 330, y: 150 } });
+  await expect(page.getByTestId("mask-preview")).toHaveCount(0);
+  await page.getByTestId("history-toggle").click();
+  await expect(history).toHaveCount(4);
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("m");
+  await page.getByTestId("mask-chip-subject").click();
+  await expect(add).toHaveCount(0);
+});
+
 test("with the split on, only the edited half previews and takes a click", async ({
   page,
 }) => {

@@ -14,6 +14,8 @@ import {
 import { useMaskOverlay } from "@/lib/queries";
 import { useShortcutLabel } from "@/lib/shortcuts";
 import type { MaskSession } from "@/lib/useMaskSession";
+import type { SelectionTool } from "@/lib/useSelectionTool";
+import { SelectionField } from "./SelectionField";
 import { ShortcutTooltip } from "./ShortcutTooltip";
 
 const CHIPS: MaskShape[] = [
@@ -29,7 +31,12 @@ const THUMB = "size-6 shrink-0 overflow-hidden rounded-xs border border-border";
 
 type Props = { image: ImageFile; edit: Edit; masks: MaskSession };
 
-export function MaskList({ image, edit, masks }: Props) {
+export function MaskList({
+  image,
+  edit,
+  masks,
+  select,
+}: Props & { select: SelectionTool }) {
   const addKey = useShortcutLabel("mask.add");
   return (
     <div className="flex flex-col gap-0.5">
@@ -53,6 +60,7 @@ export function MaskList({ image, edit, masks }: Props) {
           ))}
         </>
       )}
+      <SelectionField tool={select} />
       {masks.creating ? (
         <div
           ref={reveal}
@@ -75,7 +83,7 @@ export function MaskList({ image, edit, masks }: Props) {
             ))}
           </div>
           <p className="flex items-center text-2xs text-muted-foreground">
-            Pick one, or click the photo
+            {select.mode ? "Pick one" : "Pick one, or click the photo"}
             <button
               type="button"
               aria-label="Cancel"
