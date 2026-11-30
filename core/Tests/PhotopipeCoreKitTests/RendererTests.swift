@@ -1919,15 +1919,9 @@ private func roughMask(white: [CGRect], in photo: CGRect) -> RoughMask {
 }
 
 private func ioSurfaceCount() throws -> Int {
-    let vmmap = Process()
-    vmmap.executableURL = URL(fileURLWithPath: "/usr/bin/vmmap")
-    vmmap.arguments = ["--summary", "\(ProcessInfo.processInfo.processIdentifier)"]
-    let output = Pipe()
-    vmmap.standardOutput = output
-    vmmap.standardError = FileHandle.nullDevice
-    try vmmap.run()
-    let summary = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    vmmap.waitUntilExit()
+    let summary = try FileActions.run(
+        "/usr/bin/vmmap", ["--summary", "\(ProcessInfo.processInfo.processIdentifier)"]
+    ).output
     let row = try #require(
         summary.split(separator: "\n").first { $0.split(separator: " ").first == "IOSurface" })
     return try #require(row.split(separator: " ").last.flatMap { Int($0) })
