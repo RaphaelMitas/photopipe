@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Edit, ImageFile } from "./core";
 import { type CropDraft, commitDraft, draftFromEdit } from "./crop";
+import { blurFocus } from "./pointer";
 
 export function useCropSession(
   loupePhoto: ImageFile | null,
@@ -23,9 +24,9 @@ export function useCropSession(
     draft,
     set,
     enter: () => {
-      if (loupePhoto) {
-        set(draftFromEdit(edit, loupePhoto.width, loupePhoto.height));
-      }
+      if (!loupePhoto) return;
+      blurFocus();
+      set(draftFromEdit(edit, loupePhoto.width, loupePhoto.height));
     },
     apply: () => {
       if (!draft || !loupePhoto) return;

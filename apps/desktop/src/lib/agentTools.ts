@@ -34,7 +34,7 @@ import {
   tintRange,
 } from "./editSliders";
 import { historyLabel, historyState, stepHistory } from "./history";
-import { type Context, isActionId } from "./keymap";
+import { ACTIONS, type Context, isActionId } from "./keymap";
 import { isModalOpen } from "./modal";
 import type { BatchResult } from "./queries";
 import { activeContext, availableActions, runAction } from "./shortcuts";
@@ -418,6 +418,11 @@ export function useAgentTools(enabled: boolean, view: AgentView) {
         case "ui_action": {
           const { action } = call.args;
           if (!isActionId(action)) throw new Error(`No action ${action}.`);
+          if (ACTIONS[action].humanOnly) {
+            throw new Error(
+              `${action} is for the user. The edit tool sets the same things directly.`,
+            );
+          }
           if (isModalOpen()) {
             throw new Error(
               "A dialog is open in Photopipe; ask the user to close it.",

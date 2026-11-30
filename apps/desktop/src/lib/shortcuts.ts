@@ -237,9 +237,9 @@ export function runAction(id: ActionId): boolean {
 
 export const availableActions = () => {
   const context = activeContext();
-  return ACTION_IDS.filter((id) => handlerFor(id, context) !== undefined).map(
-    (id) => ({ id, label: ACTIONS[id].label }),
-  );
+  return ACTION_IDS.filter(
+    (id) => !ACTIONS[id].humanOnly && handlerFor(id, context) !== undefined,
+  ).map((id) => ({ id, label: ACTIONS[id].label }));
 };
 
 function dispatch(event: KeyboardEvent) {

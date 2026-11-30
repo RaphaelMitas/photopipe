@@ -226,14 +226,14 @@ export function EditPanel({ image, edit, onChange, crop, masks }: Props) {
     ? target.adjust.tint
     : (edit.tint ?? (raw ? asShotTint : 0));
   const denoise = edit.denoise ?? rawDefaults.data?.denoise ?? 0;
-  const whileCropping = crop.draft && "pointer-events-none opacity-40";
+  const cropping = crop.draft !== null;
   const canMask = useCanMask();
 
   return (
     <div className="flex flex-col gap-3">
       {canMask && (
         <>
-          <div className={cn(whileCropping)}>
+          <div inert={cropping} className={cn(cropping && "opacity-40")}>
             <Group
               id="masks"
               title="Masks"
@@ -258,27 +258,32 @@ export function EditPanel({ image, edit, onChange, crop, masks }: Props) {
             />
           ) : (
             <Group id="geometry" title="Geometry" summary={summary}>
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="enter-crop"
-                onClick={crop.enter}
-                className="justify-start text-xs"
-              >
-                <Crop />
-                Crop & straighten
-                {summary && (
-                  <span className="ml-auto min-w-0 truncate font-mono text-2xs text-muted-foreground">
-                    {summary}
-                  </span>
-                )}
-              </Button>
+              <ShortcutTooltip label="Crop & straighten" action="crop.enter">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="enter-crop"
+                  onClick={crop.enter}
+                  className="justify-start text-xs"
+                >
+                  <Crop />
+                  Crop & straighten
+                  {summary && (
+                    <span className="ml-auto min-w-0 truncate font-mono text-2xs text-muted-foreground">
+                      {summary}
+                    </span>
+                  )}
+                </Button>
+              </ShortcutTooltip>
             </Group>
           )}
           <Separator />
         </>
       )}
-      <div className={cn("flex flex-col gap-3", whileCropping)}>
+      <div
+        inert={cropping}
+        className={cn("flex flex-col gap-3", cropping && "opacity-40")}
+      >
         <Group
           id="tone"
           title="Tone"

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { centerOf } from "./hit-at";
 import { openZell } from "./open-shoot";
 
 test("a swapped key flags in the loupe, shows in the tooltip and survives a reload", async ({
@@ -42,4 +43,47 @@ test("tooltips can be switched off, and ⌘/ lists what works here", async ({
   await page.getByTestId("flag-reject").hover();
   await page.waitForTimeout(600);
   await expect(page.getByRole("tooltip")).toHaveCount(0);
+});
+
+test("C crops from the loupe with the panel hidden or a mask picked", async ({
+  page,
+}) => {
+  await openZell(page);
+  await page.getByTestId("thumb").first().click();
+  await page.keyboard.press("e");
+  await expect(page.getByTestId("enter-crop")).toHaveCount(0);
+  await page.keyboard.press("c");
+  await expect(page.getByTestId("crop-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("enter-crop")).toBeVisible();
+  await expect(page.getByTestId("loupe")).toBeVisible();
+
+  await page.keyboard.press("m");
+  await page.getByTestId("mask-chip-subject").click();
+  await expect(page.getByTestId("enter-crop")).toHaveCount(0);
+  await page.keyboard.press("c");
+  await expect(page.getByTestId("crop-panel")).toBeVisible();
+});
+
+test("a mask's slider drag or focus never lands on the photo when C starts a crop", async ({
+  page,
+}) => {
+  await openZell(page);
+  await page.getByTestId("thumb").first().click();
+  await page.keyboard.press("m");
+  await page.getByTestId("mask-chip-subject").click();
+  const exposure = page.getByTestId("exposure").getByRole("slider");
+  const { x, y } = await centerOf(exposure);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y, { steps: 5 });
+  await page.keyboard.press("c");
+  await page.mouse.move(x + 80, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId("crop-panel")).toHaveCount(0);
+  await page.keyboard.press("c");
+  await expect(page.getByTestId("crop-panel")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect(exposure).toHaveAttribute("aria-valuenow", "0");
 });
