@@ -1,7 +1,7 @@
-import { type Edit, framing, type ImageFile, type Mask } from "./core";
+import { type Edit, type FileRef, framing, type Mask } from "./core";
 
 export type EditClipboard = {
-  file: Pick<ImageFile, "path" | "mtime" | "isRaw">;
+  file: FileRef;
   edit: Edit;
 };
 

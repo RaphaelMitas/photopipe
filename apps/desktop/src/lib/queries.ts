@@ -29,6 +29,7 @@ import {
   type Edit,
   type ExportProgress,
   editKey,
+  type FileRef,
   type Flag,
   type ImageFile,
   type MaskShape,
@@ -199,7 +200,7 @@ export function useMaskOverlay(
   });
 }
 
-type RenderFile = Pick<ImageFile, "path" | "mtime" | "isRaw"> | undefined;
+type RenderFile = FileRef | undefined;
 
 const PREVIEW_MAX_PIXEL = 2560;
 
@@ -322,6 +323,7 @@ export const rawDefaultsQuery = (file: RenderFile, decoderVersion: number) =>
       ? () => coreRequest("rawDefaults", { path: file.path, decoderVersion })
       : skipToken,
     staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
   });
 
 export function useRawDefaults(file: RenderFile) {

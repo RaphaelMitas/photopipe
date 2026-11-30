@@ -196,6 +196,8 @@ export type ImageFile = {
   isRaw: boolean;
 };
 
+export type FileRef = Pick<ImageFile, "path" | "mtime" | "isRaw">;
+
 type WireImage = Omit<ImageFile, "score" | "captured" | "stack" | "edit"> & {
   score?: number | null;
   captured?: number | null;
