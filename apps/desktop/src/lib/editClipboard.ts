@@ -1,10 +1,8 @@
-import { type Edit, framing, type Mask } from "./core";
+import { type Edit, framing, type ImageFile, type Mask } from "./core";
 
 export type EditClipboard = {
-  path: string;
-  mtime: number;
+  file: Pick<ImageFile, "path" | "mtime" | "isRaw">;
   edit: Edit;
-  raw: boolean;
 };
 
 type WhiteBalance = Pick<Edit, "temperature" | "tint">;
@@ -38,7 +36,7 @@ export function pasteEdit(
     ...framing(target),
     masks: [...copied, ...stays.filter((own) => !copied.includes(own))],
   };
-  if (targetRaw === clipboard.raw) return pasted;
+  if (targetRaw === clipboard.file.isRaw) return pasted;
   return {
     ...pasted,
     temperature: target.temperature ?? null,

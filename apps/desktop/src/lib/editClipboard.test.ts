@@ -24,10 +24,8 @@ const source: Edit = {
 };
 
 const clipboard: EditClipboard = {
-  path: "/r/s/A.ARW",
-  mtime: 1,
+  file: { path: "/r/s/A.ARW", mtime: 1, isRaw: true },
   edit: source,
-  raw: true,
 };
 
 describe("pasteEdit", () => {
@@ -161,10 +159,8 @@ describe("pasteEdit", () => {
 
   it("carries white balance between two non-raw photos", () => {
     const jpegSource: EditClipboard = {
-      path: "/r/s/A.jpg",
-      mtime: 1,
+      file: { path: "/r/s/A.jpg", mtime: 1, isRaw: false },
       edit: { ...identityEdit, temperature: 40, tint: -10 },
-      raw: false,
     };
 
     const pasted = pasteEdit(identityEdit, jpegSource, false);

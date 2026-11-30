@@ -506,12 +506,12 @@ export default function App() {
     (image: ImageFile) => {
       if (!readable(image)) return;
       const edit = editOf(image);
-      setClipboard({
-        path: image.path,
-        mtime: image.mtime,
-        edit,
-        raw: image.isRaw,
-      });
+      setClipboard({ file: image, edit });
+      if (image.isRaw) {
+        void queryClient.prefetchQuery(
+          rawDefaultsQuery(image, rawDecoderVersion()),
+        );
+      }
       const carried = edit.masks.filter(travels).length;
       const what =
         carried > 0 ? `settings and ${pluralize(carried, "mask")}` : "settings";
@@ -519,7 +519,7 @@ export default function App() {
         id: "clipboard",
       });
     },
-    [editOf, readable],
+    [editOf, readable, queryClient],
   );
 
   const writeEdits = useCallback(
@@ -543,18 +543,15 @@ export default function App() {
         toast("Select the photos to paste onto", { id: "clipboard" });
         return;
       }
-      const shot = clipboard.raw
-        ? await queryClient
-            .fetchQuery(
-              rawDefaultsQuery(
-                { path: clipboard.path, mtime: clipboard.mtime, isRaw: true },
-                rawDecoderVersion(),
-              ),
-            )
-            .catch(() => null)
-        : null;
-      const portable = shot
-        ? { ...clipboard, edit: followShot(clipboard.edit, shot) }
+      const shotQuery = rawDefaultsQuery(clipboard.file, rawDecoderVersion());
+      const shot = queryClient.getQueryState(shotQuery.queryKey);
+      if (clipboard.file.isRaw && (!shot || shot.status === "pending")) {
+        void queryClient.prefetchQuery(shotQuery);
+        toast("Still reading the copied photo", { id: "clipboard" });
+        return;
+      }
+      const portable = shot?.data
+        ? { ...clipboard, edit: followShot(clipboard.edit, shot.data) }
         : clipboard;
       const ready = targets.filter((image) => image.enriched);
       const pasted = new Map<string, Edit>();
@@ -562,7 +559,8 @@ export default function App() {
       for (const image of ready) {
         const current = editOf(image);
         const raw = image.isRaw;
-        const source = image.path === clipboard.path ? clipboard : portable;
+        const source =
+          image.path === clipboard.file.path ? clipboard : portable;
         const next = pasteEdit(current, source, raw);
         if (editKey(next) === editKey(current)) continue;
         if (
