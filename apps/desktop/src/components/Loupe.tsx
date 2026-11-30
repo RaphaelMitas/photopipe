@@ -40,8 +40,9 @@ import {
 } from "@/lib/shortcuts";
 import { type Stack, stackRatingLabel, step, sweepStack } from "@/lib/stacks";
 import type { CropSession } from "@/lib/useCropSession";
-import { useMaskPick } from "@/lib/useMaskPick";
 import type { MaskSession } from "@/lib/useMaskSession";
+import { useSelectionPick } from "@/lib/useSelectionPick";
+import type { SelectionTool } from "@/lib/useSelectionTool";
 import {
   centerOn,
   clampPan,
@@ -102,6 +103,7 @@ type Props = {
   edit: Edit;
   crop: CropSession;
   masks: MaskSession;
+  select: SelectionTool;
   stacks: LoupeStacks | null;
   split: boolean;
   onEditChange: (edit: Edit) => void;
@@ -117,6 +119,7 @@ export function Loupe({
   edit,
   crop: session,
   masks,
+  select,
   stacks,
   split,
   onEditChange,
@@ -202,7 +205,7 @@ export function Loupe({
     resetKey: zoomKey,
   });
   const [divider, setDivider] = useState(0.5);
-  const pick = useMaskPick(image, edit, masks, (cursor) => {
+  const pick = useSelectionPick(image, edit, select, (cursor) => {
     const node = stageRef.current;
     if (!node || cropping || photoBox.width <= 0) return null;
     const at = cursorIn(node, cursor);

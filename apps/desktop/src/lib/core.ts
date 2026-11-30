@@ -122,7 +122,7 @@ export function isIdentityEdit(edit: Edit): boolean {
   return editKey(edit) === editKey(identityEdit);
 }
 
-const pointsKey = (points: MaskPoint[]) =>
+export const pointsKey = (points: MaskPoint[]) =>
   points.map((point) => `${point.x}:${point.y}:${point.include}`).join("/");
 
 export const shapeKey = ({ source, inverted, points }: MaskShape) =>
