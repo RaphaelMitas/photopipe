@@ -55,11 +55,13 @@ import {
 } from "@/lib/rawDecoder";
 import type { CropSession } from "@/lib/useCropSession";
 import type { MaskSession } from "@/lib/useMaskSession";
+import type { RemoveSession } from "@/lib/useRemoveSession";
 import type { SelectionTool } from "@/lib/useSelectionTool";
 import { CropPanel } from "./CropTool";
 import { CurveEditor } from "./CurveEditor";
 import { DecoderSegmented } from "./DecoderSegmented";
 import { MaskList } from "./MaskList";
+import { RemoveList } from "./RemoveList";
 import { ShortcutTooltip } from "./ShortcutTooltip";
 import { SliderRow } from "./SliderRow";
 
@@ -69,6 +71,7 @@ type Props = {
   onChange: (edit: Edit) => void;
   crop: CropSession;
   masks: MaskSession;
+  remove: RemoveSession;
   select: SelectionTool;
 };
 
@@ -202,6 +205,7 @@ export function EditPanel({
   onChange,
   crop,
   masks,
+  remove,
   select,
 }: Props) {
   const raw = image.isRaw;
@@ -242,6 +246,22 @@ export function EditPanel({
     <div className="flex flex-col gap-3">
       {canMask && (
         <>
+          <div inert={cropping} className={cn(cropping && "opacity-40")}>
+            <Group
+              id="remove"
+              title="Remove"
+              badge={image.removals.list.length || null}
+              onToggle={remove.close}
+            >
+              <RemoveList
+                image={image}
+                edit={edit}
+                remove={remove}
+                select={select}
+              />
+            </Group>
+          </div>
+          <Separator />
           <div inert={cropping} className={cn(cropping && "opacity-40")}>
             <Group
               id="masks"
@@ -506,6 +526,7 @@ export function EditSidebar({
   onPasteSettings,
   onClose,
   masks,
+  remove,
   select,
 }: Props & {
   onHold: () => void;
@@ -601,6 +622,7 @@ export function EditSidebar({
             onChange={onChange}
             crop={crop}
             masks={masks}
+            remove={remove}
             select={select}
           />
         ) : (

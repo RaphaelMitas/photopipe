@@ -31,10 +31,14 @@ import {
   editKey,
   type Flag,
   type ImageFile,
+  type MaskPoint,
   type MaskShape,
   normalizeEdit,
   normalizeImage,
   normalizeShoot,
+  type Removal,
+  type Removals,
+  removalsKey,
   type StatusResult,
   shapeKey,
   unedited,
@@ -168,7 +172,7 @@ export function useThumbnail(
 const MASK_OVERLAY_MAX_PIXEL = 2048;
 
 export function useMaskOverlay(
-  file: { path: string; mtime: number } | undefined,
+  file: { path: string; mtime: number; removals?: Removals } | undefined,
   shape: MaskShape | null,
   edit: Edit,
 ) {
@@ -178,6 +182,7 @@ export function useMaskOverlay(
       "maskOverlay",
       file?.path,
       file?.mtime,
+      removalsKey(file?.removals),
       shape && shapeKey(shape),
       editKey(frame),
     ],
@@ -199,7 +204,9 @@ export function useMaskOverlay(
   });
 }
 
-type RenderFile = Pick<ImageFile, "path" | "mtime" | "isRaw"> | undefined;
+type RenderFile =
+  | (Pick<ImageFile, "path" | "mtime" | "isRaw"> & { removals?: Removals })
+  | undefined;
 
 const PREVIEW_MAX_PIXEL = 2560;
 
@@ -223,6 +230,7 @@ function renderQueryOptions(
       "render",
       file?.path,
       file?.mtime,
+      removalsKey(file?.removals),
       editKey(edit),
       maxPixel,
       viewport
@@ -363,13 +371,117 @@ export function useRaw9Availability(enabled: boolean) {
   });
 }
 
-export function useMaskClickLimit() {
-  const models = useQuery({
-    queryKey: ["models"],
+const MODELS_KEY = ["models"];
+
+function useModels() {
+  return useQuery({
+    queryKey: MODELS_KEY,
     queryFn: () => coreRequest("models"),
     staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: (query) =>
+      query.state.data?.entries.some(({ state }) =>
+        ["downloading", "preparing"].includes(state),
+      )
+        ? 500
+        : false,
   });
-  return models.data?.tasks.findRegion.clicks ?? 0;
+}
+
+export function useMaskClickLimit() {
+  return useModels().data?.tasks.findRegion.clicks ?? 0;
+}
+
+export function useFillModel() {
+  const queryClient = useQueryClient();
+  const models = useModels().data;
+  const model = models?.entries.find(
+    (entry) => entry.id === models.tasks.fillHole.model,
+  );
+  const ask = (method: "downloadModel" | "cancelModelDownload") => {
+    if (!model) return;
+    coreRequest(method, { id: model.id }).then(
+      (next) => queryClient.setQueryData(MODELS_KEY, next),
+      (error) =>
+        toast.error("Could not download the model", {
+          description: String(error),
+        }),
+    );
+  };
+  return {
+    model,
+    download: () => ask("downloadModel"),
+    cancel: () => ask("cancelModelDownload"),
+  };
+}
+
+export function useRemovalDraft(
+  file: RenderFile,
+  edit: Edit,
+  selections: MaskPoint[][],
+) {
+  const frame = unedited(edit);
+  return useQuery({
+    queryKey: [
+      "removalDraft",
+      file?.path,
+      file?.mtime,
+      removalsKey(file?.removals),
+      editKey(frame),
+      JSON.stringify(selections),
+    ],
+    queryFn:
+      file && selections.length > 0
+        ? () =>
+            coreRequest("removalDraft", {
+              path: file.path,
+              edit: frame,
+              selections,
+              maxPixel: MASK_OVERLAY_MAX_PIXEL,
+            })
+        : skipToken,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === file?.path ? previous : undefined,
+  });
+}
+
+export function useRemovalWrites(shoot: string | null) {
+  const queryClient = useQueryClient();
+  return useMemo(() => {
+    const onDisk = (path: string) =>
+      cachedImage(queryClient, shoot, path)?.removals.list ?? [];
+    const land = async (
+      path: string,
+      write: () => Promise<{ removals: Removals }>,
+    ) => {
+      const written = await writeInOrder(path, write);
+      if (written) patchImage(queryClient, shoot, path, written);
+      void queryClient.invalidateQueries({ queryKey: imagesKey(shoot) });
+      return written?.removals.list ?? onDisk(path);
+    };
+    return {
+      set: (path: string, removals: Removal[]) =>
+        land(path, () =>
+          coreRequest("setRemovals", {
+            shoot,
+            path,
+            removals,
+            replacing: onDisk(path),
+          }),
+        ),
+      fill: (path: string, selections: MaskPoint[][]) =>
+        land(path, () =>
+          coreRequest("fillRemovals", {
+            shoot,
+            path,
+            selections,
+            replacing: onDisk(path),
+          }),
+        ),
+      cancel: (path: string) => coreRequest("cancelFill", { shoot, path }),
+    };
+  }, [queryClient, shoot]);
 }
 
 export function useCanMask() {

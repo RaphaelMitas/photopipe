@@ -36,6 +36,7 @@ const SHOW: readonly [Show, string][] = [
   ["browser", "Browser"],
   ["loupe", "Loupe"],
   ["crop", "Crop"],
+  ["remove", "Remove"],
   ["changed", "Changed"],
 ];
 

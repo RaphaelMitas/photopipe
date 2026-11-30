@@ -118,6 +118,7 @@ import { useCropSession } from "@/lib/useCropSession";
 import { useDebouncedEdit } from "@/lib/useDebouncedEdit";
 import { useMaskSession } from "@/lib/useMaskSession";
 import { useRecordedWrites } from "@/lib/useRecordedWrites";
+import { useRemoveSession } from "@/lib/useRemoveSession";
 import { useSelectionTool } from "@/lib/useSelectionTool";
 import { useUpdater } from "@/lib/useUpdater";
 
@@ -479,8 +480,22 @@ export default function App() {
   };
   const crop = useCropSession(loupePhoto, loupeEdit, changeEdit);
   const cropping = crop.draft !== null;
-  const masks = useMaskSession(loupePhoto, loupeEdit, changeEdit, editOpen);
-  const select = useSelectionTool(masks.selecting);
+  const ownMasks = useMaskSession(loupePhoto, loupeEdit, changeEdit, editOpen);
+  const remove = useRemoveSession(loupePhoto, writes, editOpen, () =>
+    ownMasks.select(null),
+  );
+  const masks = {
+    ...ownMasks,
+    toggleField: () => {
+      remove.close();
+      ownMasks.toggleField();
+    },
+    select: (id: string | null) => {
+      if (id !== null) remove.close();
+      ownMasks.select(id);
+    },
+  };
+  const select = useSelectionTool(remove.selecting ?? masks.selecting);
   const canMask = useCanMask();
 
   const focusPath = useMemo(() => {
@@ -662,7 +677,7 @@ export default function App() {
       setSheetContext(activeContext());
       setSheetOpen(true);
     },
-    "history.undo": () => (openShoot ? travel("undo") : false),
+    "history.undo": () => remove.undo() || (openShoot ? travel("undo") : false),
     "history.redo": () => (openShoot ? travel("redo") : false),
     "history.show": () => (openShoot ? setHistoryOpen((open) => !open) : false),
     "settings.copy": () => (copySource ? copySettings(copySource) : false),
@@ -675,6 +690,12 @@ export default function App() {
       editPanelPref.set(true);
       masks.select(null);
       crop.enter();
+    },
+    "remove.add": () => {
+      if (!canMask || !loupePhoto) return false;
+      editPanelPref.set(true);
+      editGroupPref("remove").set(true);
+      remove.toggle();
     },
     "mask.add": () => {
       if (!canMask) return false;
@@ -771,7 +792,7 @@ export default function App() {
       ),
     trash: trashFiles,
     trashBlocked,
-    busy: () => cropping || editBusy(),
+    busy: () => cropping || editBusy() || remove.busy,
     save: flushEdit,
   });
 
@@ -848,6 +869,7 @@ export default function App() {
       edit={loupeEdit}
       crop={crop}
       masks={masks}
+      remove={remove}
       select={select}
       split={split}
       stacks={
@@ -1103,6 +1125,7 @@ export default function App() {
                 onHold={holdEdit}
                 crop={crop}
                 masks={masks}
+                remove={remove}
                 select={select}
                 split={split}
                 onToggleSplit={toggleSplit}

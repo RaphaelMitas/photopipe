@@ -28,6 +28,7 @@ import {
   useDeferredEdit,
   useMaskOverlay,
   usePrefetchRender,
+  useRemovalDraft,
   useRender,
   useThumbnail,
   useViewportRender,
@@ -41,6 +42,7 @@ import {
 import { type Stack, stackRatingLabel, step, sweepStack } from "@/lib/stacks";
 import type { CropSession } from "@/lib/useCropSession";
 import type { MaskSession } from "@/lib/useMaskSession";
+import type { RemoveSession } from "@/lib/useRemoveSession";
 import { useSelectionPick } from "@/lib/useSelectionPick";
 import type { SelectionTool } from "@/lib/useSelectionTool";
 import {
@@ -103,6 +105,7 @@ type Props = {
   edit: Edit;
   crop: CropSession;
   masks: MaskSession;
+  remove: RemoveSession;
   select: SelectionTool;
   stacks: LoupeStacks | null;
   split: boolean;
@@ -119,6 +122,7 @@ export function Loupe({
   edit,
   crop: session,
   masks,
+  remove,
   select,
   stacks,
   split,
@@ -243,7 +247,19 @@ export function Loupe({
   const draftRef = useRef(cropDraft);
   draftRef.current = cropDraft;
 
-  useShortcutContext(cropping ? "crop" : "loupe");
+  useShortcutContext(cropping ? "crop" : remove.open ? "remove" : "loupe");
+  const draft = useRemovalDraft(image, edit, cropping ? [] : remove.draft);
+  useShortcuts(
+    {
+      "remove.apply": remove.fill,
+      "remove.cancel": () => {
+        if (remove.filling) remove.cancel();
+        else if (remove.draft.length > 0) remove.drop();
+        else remove.close();
+      },
+    },
+    "remove",
+  );
 
   const nudge = (x: number, y: number) => {
     const draft = draftRef.current;
@@ -339,6 +355,14 @@ export function Loupe({
           testid: "mask-overlay",
           look: cn("bg-mask/50", masks.fading && "animate-mask-flash"),
           src: fileSrc(maskOverlay),
+        }
+      : null,
+    draft.data && remove.draft.length > 0
+      ? {
+          key: "removal-draft",
+          testid: "removal-draft",
+          look: cn("bg-mask/50", remove.filling && "animate-pulse"),
+          src: `data:image/png;base64,${draft.data.png}`,
         }
       : null,
     pick.preview
@@ -541,6 +565,14 @@ export function Loupe({
             Masks not shown
           </div>
         )}
+        {render.data?.missingRemovals && (
+          <div
+            data-testid="loupe-missing-removals"
+            className={`${CHIP} pointer-events-none absolute bottom-3 left-3`}
+          >
+            A removal's pixels are missing
+          </div>
+        )}
         {multiFrame && !cropping && (
           <StackOverlay
             stacks={stacks}
@@ -554,6 +586,7 @@ export function Loupe({
         {(render.isFetching ||
           !render.data ||
           pick.busy ||
+          remove.filling ||
           (comparing && (before.isFetching || !before.data))) && (
           <div className="absolute top-3 right-3 h-2 w-2 animate-pulse rounded-full bg-primary" />
         )}

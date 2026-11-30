@@ -2,13 +2,21 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   ClipboardPaste,
+  Eraser,
   FlagOff,
   type LucideIcon,
   Star,
   X,
 } from "lucide-react";
 import { useCallback, useMemo } from "react";
-import { type Edit, editKey, type Flag, type ImageFile } from "./core";
+import {
+  type Edit,
+  editKey,
+  type Flag,
+  type ImageFile,
+  type MaskPoint,
+  type Removal,
+} from "./core";
 import { describeEdit } from "./describeEdit";
 import { historyChannel } from "./history";
 import {
@@ -16,6 +24,7 @@ import {
   cachedImage,
   currentEdits,
   usePasteEdits,
+  useRemovalWrites,
   useSetEdit,
   useSetFlag,
   useSetFlags,
@@ -184,6 +193,29 @@ export function useRecordedWrites(shoot: string | null) {
     [queryClient, shoot, pasteEdits, edits],
   );
 
+  const removalWrites = useRemovalWrites(shoot);
+  const removals = useMemo(
+    () =>
+      historyChannel((values: Map<string, Removal[]>) =>
+        Promise.all(
+          Array.from(values, ([path, list]) => removalWrites.set(path, list)),
+        ),
+      ),
+    [removalWrites],
+  );
+  const changeRemovals = useCallback(
+    async (path: string, detail: string, change: () => Promise<Removal[]>) => {
+      const before = cachedImage(queryClient, shoot, path)?.removals.list ?? [];
+      const after = await change();
+      void removals.record(
+        { icon: Eraser, label: "Remove", detail, paths: [path] },
+        new Map([[path, before]]),
+        new Map([[path, after]]),
+      );
+    },
+    [queryClient, shoot, removals],
+  );
+
   return {
     rate: ratings.one,
     rateMany: ratings.many,
@@ -191,5 +223,12 @@ export function useRecordedWrites(shoot: string | null) {
     flagMany: flags.many,
     writeEdit,
     paste,
+    fillRemovals: (path: string, selections: MaskPoint[][]) =>
+      changeRemovals(path, "filled", () =>
+        removalWrites.fill(path, selections),
+      ),
+    cancelFill: removalWrites.cancel,
+    deleteRemoval: (path: string, kept: Removal[]) =>
+      changeRemovals(path, "undone", () => removalWrites.set(path, kept)),
   };
 }

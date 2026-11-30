@@ -3,6 +3,7 @@ import {
   identityAdjust,
   identityEdit,
   type Mask,
+  noRemovals,
 } from "./core";
 
 export function makeImage(
@@ -17,6 +18,7 @@ export function makeImage(
     rating: 0,
     flag: 0,
     edit: { ...identityEdit },
+    removals: noRemovals,
     width: 3000,
     height: 2000,
     score: null,
