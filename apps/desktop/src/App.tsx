@@ -48,12 +48,7 @@ import {
   identityEdit,
   isIdentityEdit,
 } from "@/lib/core";
-import {
-  type EditClipboard,
-  followShot,
-  pasteEdit,
-  travels,
-} from "@/lib/editClipboard";
+import { type EditClipboard, pasteEdit, travels } from "@/lib/editClipboard";
 import { useFeatures } from "@/lib/features";
 import { fileName } from "@/lib/fileName";
 import {
@@ -73,7 +68,6 @@ import { flagPref } from "@/lib/pref";
 import {
   cachedImage,
   jobStatus,
-  rawDefaultsQuery,
   useCanMask,
   useEnriched,
   useExportJobs,
@@ -506,12 +500,7 @@ export default function App() {
     (image: ImageFile) => {
       if (!readable(image)) return;
       const edit = editOf(image);
-      setClipboard({ file: image, edit });
-      if (image.isRaw) {
-        void queryClient.prefetchQuery(
-          rawDefaultsQuery(image, rawDecoderVersion()),
-        );
-      }
+      setClipboard({ path: image.path, edit, raw: image.isRaw });
       const carried = edit.masks.filter(travels).length;
       const what =
         carried > 0 ? `settings and ${pluralize(carried, "mask")}` : "settings";
@@ -519,7 +508,7 @@ export default function App() {
         id: "clipboard",
       });
     },
-    [editOf, readable, queryClient],
+    [editOf, readable],
   );
 
   const writeEdits = useCallback(
@@ -543,29 +532,17 @@ export default function App() {
         toast("Select the photos to paste onto", { id: "clipboard" });
         return;
       }
-      const shotQuery = rawDefaultsQuery(clipboard.file, rawDecoderVersion());
-      const shot = queryClient.getQueryState(shotQuery.queryKey);
-      if (clipboard.file.isRaw && (!shot || shot.status === "pending")) {
-        void queryClient.prefetchQuery(shotQuery);
-        toast("Still reading the copied photo", { id: "clipboard" });
-        return;
-      }
-      const portable = shot?.data
-        ? { ...clipboard, edit: followShot(clipboard.edit, shot.data) }
-        : clipboard;
       const ready = targets.filter((image) => image.enriched);
       const pasted = new Map<string, Edit>();
       let keptWhiteBalance = 0;
       for (const image of ready) {
         const current = editOf(image);
         const raw = image.isRaw;
-        const source =
-          image.path === clipboard.file.path ? clipboard : portable;
-        const next = pasteEdit(current, source, raw);
+        const next = pasteEdit(current, clipboard, raw);
         if (editKey(next) === editKey(current)) continue;
         if (
-          next.temperature !== source.edit.temperature ||
-          next.tint !== source.edit.tint
+          next.temperature !== clipboard.edit.temperature ||
+          next.tint !== clipboard.edit.tint
         ) {
           keptWhiteBalance += 1;
         }
@@ -601,7 +578,7 @@ export default function App() {
         { description: notes.length > 0 ? notes.join(" · ") : undefined },
       );
     },
-    [clipboard, editOf, writeEdits, queryClient],
+    [clipboard, editOf, writeEdits],
   );
 
   const [historyOpen, setHistoryOpen] = useState(false);

@@ -29,7 +29,6 @@ import {
   type Edit,
   type ExportProgress,
   editKey,
-  type FileRef,
   type Flag,
   type ImageFile,
   type MaskShape,
@@ -200,7 +199,7 @@ export function useMaskOverlay(
   });
 }
 
-type RenderFile = FileRef | undefined;
+type RenderFile = Pick<ImageFile, "path" | "mtime" | "isRaw"> | undefined;
 
 const PREVIEW_MAX_PIXEL = 2560;
 
@@ -316,18 +315,15 @@ export function usePrefetchRender(file: RenderFile, edit: Edit | undefined) {
   }, [queryClient, file, edit, decoder]);
 }
 
-export const rawDefaultsQuery = (file: RenderFile, decoderVersion: number) =>
-  queryOptions({
+export function useRawDefaults(file: RenderFile) {
+  const decoderVersion = useRawDecoderVersion();
+  return useQuery({
     queryKey: ["rawDefaults", file?.path, file?.mtime, decoderVersion],
     queryFn: file?.isRaw
       ? () => coreRequest("rawDefaults", { path: file.path, decoderVersion })
       : skipToken,
     staleTime: Number.POSITIVE_INFINITY,
-    gcTime: Number.POSITIVE_INFINITY,
   });
-
-export function useRawDefaults(file: RenderFile) {
-  return useQuery(rawDefaultsQuery(file, useRawDecoderVersion()));
 }
 
 const SUPPORT_BATCH = 400;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Edit, identityAdjust, identityEdit, type Mask } from "./core";
-import { type EditClipboard, followShot, pasteEdit } from "./editClipboard";
+import { type EditClipboard, pasteEdit } from "./editClipboard";
 
 const source: Edit = {
   ...identityEdit,
@@ -24,8 +24,9 @@ const source: Edit = {
 };
 
 const clipboard: EditClipboard = {
-  file: { path: "/r/s/A.ARW", mtime: 1, isRaw: true },
+  path: "/r/s/A.ARW",
   edit: source,
+  raw: true,
 };
 
 describe("pasteEdit", () => {
@@ -159,38 +160,14 @@ describe("pasteEdit", () => {
 
   it("carries white balance between two non-raw photos", () => {
     const jpegSource: EditClipboard = {
-      file: { path: "/r/s/A.jpg", mtime: 1, isRaw: false },
+      path: "/r/s/A.jpg",
       edit: { ...identityEdit, temperature: 40, tint: -10 },
+      raw: false,
     };
 
     const pasted = pasteEdit(identityEdit, jpegSource, false);
 
     expect(pasted.temperature).toBe(40);
     expect(pasted.tint).toBe(-10);
-  });
-});
-
-describe("followShot", () => {
-  const shot = { temperature: 5325.3, tint: 5.24 };
-
-  it("turns the half pinned to the copied photo's own shot back into as shot", () => {
-    const stored: Edit = { ...source, temperature: 5325, tint: 12 };
-
-    const copied = followShot(stored, shot);
-
-    expect(copied.temperature).toBeNull();
-    expect(copied.tint).toBe(12);
-    expect(
-      pasteEdit(identityEdit, { ...clipboard, edit: copied }, true),
-    ).toMatchObject({
-      temperature: null,
-      tint: 12,
-    });
-  });
-
-  it("keeps a white balance moved off the shot", () => {
-    const stored: Edit = { ...source, temperature: 6000, tint: -5 };
-
-    expect(followShot(stored, shot)).toEqual(stored);
   });
 });

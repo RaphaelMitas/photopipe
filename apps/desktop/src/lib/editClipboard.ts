@@ -1,24 +1,10 @@
-import { type Edit, type FileRef, framing, type Mask } from "./core";
+import { type Edit, framing, type Mask } from "./core";
 
 export type EditClipboard = {
-  file: FileRef;
+  path: string;
   edit: Edit;
+  raw: boolean;
 };
-
-type WhiteBalance = Pick<Edit, "temperature" | "tint">;
-
-const isShot = (
-  value: number | null | undefined,
-  shot: number | null | undefined,
-) => value != null && shot != null && Math.abs(value - shot) <= 0.5;
-
-export const followShot = (edit: Edit, shot: WhiteBalance): Edit => ({
-  ...edit,
-  temperature: isShot(edit.temperature, shot.temperature)
-    ? null
-    : edit.temperature,
-  tint: isShot(edit.tint, shot.tint) ? null : edit.tint,
-});
 
 export const travels = (mask: Mask) => mask.source !== "click";
 
@@ -36,7 +22,7 @@ export function pasteEdit(
     ...framing(target),
     masks: [...copied, ...stays.filter((own) => !copied.includes(own))],
   };
-  if (targetRaw === clipboard.file.isRaw) return pasted;
+  if (targetRaw === clipboard.raw) return pasted;
   return {
     ...pasted,
     temperature: target.temperature ?? null,
