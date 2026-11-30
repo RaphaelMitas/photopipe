@@ -133,6 +133,8 @@ import Synchronization
                 Masks => { },
                 Removals => { },
                 Reader => { },
+                AsShotTemperature => { },
+                AsShotTint => { },
             );
             %Image::ExifTool::UserDefined = (
                 'Image::ExifTool::XMP::Main' => {

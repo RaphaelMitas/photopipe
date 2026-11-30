@@ -230,6 +230,15 @@ private func parsed(_ description: String, baseOrientation: Int = 1) -> XMP.Judg
     #expect(XMP.parse(lightroom, isRaw: true).edit.denoise == nil)
 }
 
+@Test func onlyTheWhiteBalanceHalfStillOnItsShotReadsAsShot() {
+    let movedElsewhere = """
+        <rdf:Description xmlns:photopipe="https://photopipe.net/ns/1.0/"
+        crs:WhiteBalance="Custom" crs:Temperature="5400" crs:Tint="12"
+        photopipe:AsShotTemperature="5325" photopipe:AsShotTint="12"/>
+        """
+    #expect(parsed(movedElsewhere).edit == Edit(temperature: 5400))
+}
+
 @Test func rawWhiteBalanceIsWrittenAsCameraRawReadsIt() throws {
     guard requireExifTool() else { return }
     let dir = try tempDir()
@@ -243,7 +252,9 @@ private func parsed(_ description: String, baseOrientation: Int = 1) -> XMP.Judg
     #expect(try exiftoolTag("-XMP-crs:WhiteBalance", of: sidecar) == "Custom")
     #expect(try exiftoolTag("-XMP-crs:ColorTemperature", of: sidecar) == "6000")
     #expect(try exiftoolTag("-XMP-crs:Tint", of: sidecar) == "5", "the unset half is the raw's own")
-    #expect(XMP.read(file: try image(arw)).edit.denoise == 0, "our own 0 still means off")
+    #expect(
+        XMP.read(file: try image(arw)).edit == Edit(temperature: 6000, denoise: 0),
+        "the tint pinned to the raw's own shot reads as shot, and our own 0 denoise still means off")
 
     try XMP.writeEdit(Edit(exposure: 1, tint: 5), file: try image(arw), asShot: asShot)
     #expect(
