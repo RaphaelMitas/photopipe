@@ -420,7 +420,7 @@ export function useAgentTools(enabled: boolean, view: AgentView) {
           if (!isActionId(action)) throw new Error(`No action ${action}.`);
           if (ACTIONS[action].humanOnly) {
             throw new Error(
-              `${action} is for the user. Crop with edit's crop and crop_angle instead.`,
+              `${action} is for the user. The edit tool sets the same things directly.`,
             );
           }
           if (isModalOpen()) {
