@@ -12,6 +12,7 @@ public final class LibraryService: @unchecked Sendable {
         case invalidFlag(Int)
         case invalidRemovals(String)
         case unreadableRemovals(String)
+        case staleRemovals(String)
         case invalidProjectName(String)
         case invalidExportName(String)
         case invalidProjectDay(String)
@@ -591,22 +592,26 @@ public final class LibraryService: @unchecked Sendable {
         public let removals: Removals
     }
 
-    public func setRemovals(shoot shootName: String, path: String, removals: [Removal]) throws
-        -> RemovalsChange
-    {
+    public func setRemovals(
+        shoot shootName: String, path: String, removals: [Removal], replacing expected: [Removal]
+    ) throws -> RemovalsChange {
+        guard Removals.isWhole(removals) else {
+            throw ServiceError.invalidRemovals("not a list of removals a photo can hold")
+        }
         let settled = try write(shoot: shootName, path: path) { image in
-            guard image.removals.readable else { throw ServiceError.unreadableRemovals(image.path) }
-            guard Removals.isWhole(removals) else {
-                throw ServiceError.invalidRemovals("not a list of removals this photo can hold")
+            try XMP.writeRemovals(removals, file: image) { onDisk in
+                guard onDisk.readable else { throw ServiceError.unreadableRemovals(image.path) }
+                guard onDisk.list == expected else { throw ServiceError.staleRemovals(image.path) }
+                let kept = Set(onDisk.list.map(\.patch))
+                let missing = removals.map(\.patch).first { patch in
+                    !kept.contains(patch)
+                        && !FileManager.default.fileExists(
+                            atPath: Removals.patchURL(patch, forImagePath: image.path).path)
+                }
+                if let missing {
+                    throw ServiceError.invalidRemovals("patch \(missing) is not on disk")
+                }
             }
-            let kept = Set(image.removals.list.map(\.patch))
-            let missing = removals.map(\.patch).first { patch in
-                !kept.contains(patch)
-                    && !FileManager.default.fileExists(
-                        atPath: Removals.patchURL(patch, forImagePath: image.path).path)
-            }
-            if let missing { throw ServiceError.invalidRemovals("patch \(missing) is not on disk") }
-            try XMP.writeRemovals(removals, file: image)
         }
         return RemovalsChange(removals: settled.removals)
     }
@@ -847,6 +852,9 @@ extension LibraryService.ServiceError: WireError {
             ResponseError(
                 code: "unreadable_removals",
                 message: "\(path) has removals this version of Photopipe cannot read")
+        case .staleRemovals(let path):
+            ResponseError(
+                code: "stale_removals", message: "\(path) has other removals than expected")
         case .invalidProjectName(let name):
             ResponseError(code: "invalid_project_name", message: "\(name) is not a usable project name")
         case .invalidExportName(let message):

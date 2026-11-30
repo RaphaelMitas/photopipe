@@ -1,4 +1,3 @@
-import CoreImage
 import Foundation
 import Testing
 
@@ -18,20 +17,20 @@ private func tempDir() throws -> URL {
 }
 
 private func fakeRaw(_ name: String, in dir: URL) throws -> URL {
-    let raw = dir.appendingPathComponent(name)
-    try FileManager.default.createDirectory(
-        at: raw.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data("raw".utf8).write(to: raw)
-    return raw
+    try makeTree(["": [name]], at: dir).appendingPathComponent(name)
 }
 
 private func grayJPEG(_ name: String, in dir: URL) throws -> URL {
     let jpg = dir.appendingPathComponent(name)
-    let gray = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5))
-        .cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32))
-    try CIContext().writeJPEGRepresentation(
-        of: gray, to: jpg, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+    try writeGrayJPEG(to: jpg)
     return jpg
+}
+
+private func embed(_ attributes: String, children: String = "", in jpg: URL) throws {
+    let packet = jpg.deletingLastPathComponent().appendingPathComponent("packet.xmp")
+    try sidecar(attributes, children: children).write(to: packet, atomically: true, encoding: .utf8)
+    try ExifTool.shared.write(["-overwrite_original", "-xmp<=\(packet.path)", jpg.path])
+    try FileManager.default.removeItem(at: packet)
 }
 
 private func putPatch(_ patch: String, beside photo: URL) throws {
@@ -41,11 +40,11 @@ private func putPatch(_ patch: String, beside photo: URL) throws {
     try Data("pixels".utf8).write(to: url)
 }
 
-private func sidecar(_ attributes: String) -> String {
+private func sidecar(_ attributes: String, children: String = "") -> String {
     """
     <x:xmpmeta xmlns:x="adobe:ns:meta/">
      <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-      <rdf:Description rdf:about="" xmlns:photopipe="https://photopipe.net/ns/1.0/" \(attributes)/>
+      <rdf:Description rdf:about="" xmlns:photopipe="https://photopipe.net/ns/1.0/" \(attributes)>\(children)</rdf:Description>
      </rdf:RDF>
     </x:xmpmeta>
     """
@@ -74,6 +73,14 @@ func aListThisBuildCannotHoldIsUnreadableNotEmptyOrTrimmed(json: String) {
     #expect(Removals(json: nil, reader: "2") == .unreadable)
     #expect(Removals(json: json, reader: "soon") == .unreadable)
     #expect(Removals(json: nil, reader: nil) == .none)
+}
+
+@Test(arguments: [
+    sidecar("", children: "<photopipe:Removals/>"),
+    sidecar("", children: "</oops>") + sidecar(#"photopipe:Removals="[]" photopipe:Reader="1""#),
+])
+func removalsTheParserNamedButCouldNotReadAreUnreadable(packet: String) {
+    #expect(XMP.parse(Data(packet.utf8), isRaw: true).removals == .unreadable)
 }
 
 @Test func removalsSurviveBothWritersAndLaterRatingAndEditWrites() throws {
@@ -130,13 +137,10 @@ func aListThisBuildCannotHoldIsUnreadableNotEmptyOrTrimmed(json: String) {
     let dir = try tempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
     let jpg = try grayJPEG("DSC00003.JPG", in: dir)
-    let json = try Removals.json([removal("kept")])
-    let packet = dir.appendingPathComponent("packet.xmp")
-    let escaped = json.replacingOccurrences(of: "\"", with: "&quot;")
-    try sidecar(
-        #"photopipe:Removals="\#(escaped)" photopipe:Reader="2" photopipe:Later="from a newer build""#
-    ).write(to: packet, atomically: true, encoding: .utf8)
-    try ExifTool.shared.write(["-overwrite_original", "-xmp<=\(packet.path)", jpg.path])
+    let json = try Removals.json([removal("kept")]).replacingOccurrences(of: "\"", with: "&quot;")
+    try embed(
+        #"photopipe:Removals="\#(json)" photopipe:Reader="2" photopipe:Later="from a newer build""#,
+        in: jpg)
     #expect(XMP.read(file: try image(jpg)).removals == .unreadable)
 
     try XMP.writeText(XMP.ratingTags(3), clearing: false, file: try image(jpg))
@@ -148,6 +152,23 @@ func aListThisBuildCannotHoldIsUnreadableNotEmptyOrTrimmed(json: String) {
     #expect(started.contains(patchA))
     let read = XMP.read(file: try image(jpg))
     #expect(read.rating == 3 && read.removals == .unreadable)
+}
+
+@Test func aSidecarIsNotStartedWhenAPhotopipeTagCannotBeCarriedIntoIt() throws {
+    guard requireExifTool() else { return }
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let jpg = try grayJPEG("DSC00011.JPG", in: dir)
+    try embed(
+        "",
+        children:
+            "<photopipe:Later><rdf:Seq><rdf:li>one</rdf:li><rdf:li>two</rdf:li></rdf:Seq></photopipe:Later>",
+        in: jpg)
+
+    #expect(throws: XMP.XMPError.self) {
+        try XMP.writeText(XMP.ratingTags(3), clearing: false, file: try image(jpg))
+    }
+    #expect(!FileManager.default.fileExists(atPath: XMP.sidecarURL(forImagePath: jpg.path).path))
 }
 
 @Test func aSidecarThatCannotBeOpenedLeavesTheRemovalsUnknownNotEmpty() throws {
@@ -165,51 +186,81 @@ func aListThisBuildCannotHoldIsUnreadableNotEmptyOrTrimmed(json: String) {
     #expect(XMP.read(file: try image(raw)).removals == .unreadable)
 }
 
-@Test func setRemovalsNeedsThePatchOnDiskAndTheListOutlivesARescan() throws {
+private func serviceWithShoot(_ shoot: String, _ names: [String], in dir: URL) throws
+    -> (LibraryService, [URL])
+{
+    _ = try makeTree([shoot: names], at: dir)
+    let service = makeService(in: dir)
+    _ = try service.setRoot(path: dir.path, indexPath: dir.appendingPathComponent("index.sqlite").path)
+    return (service, names.map { dir.appendingPathComponent(shoot).appendingPathComponent($0) })
+}
+
+@Test func setRemovalsNeedsThePatchOnDiskForAnEntryNewToThePhoto() throws {
     let dir = try tempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
     let shoot = "2026-11-30_removals"
-    let raw = try fakeRaw("\(shoot)/DSC00005.ARW", in: dir)
-    let other = try fakeRaw("\(shoot)/DSC00006.ARW", in: dir)
-    let service = makeService(in: dir)
-    _ = try service.setRoot(path: dir.path, indexPath: dir.appendingPathComponent("index.sqlite").path)
-    func listed() throws -> Removals? {
-        try service.listImages(shoot: shoot).first { $0.rel == "DSC00005.ARW" }?.removals
-    }
+    let (service, photos) = try serviceWithShoot(shoot, ["DSC00005.ARW"], in: dir)
+    let raw = photos[0]
 
     #expect(throws: LibraryService.ServiceError.self) {
-        try service.setRemovals(shoot: shoot, path: raw.path, removals: [removal("one")])
+        try service.setRemovals(
+            shoot: shoot, path: raw.path, removals: [removal("one")], replacing: [])
     }
     #expect(!FileManager.default.fileExists(atPath: XMP.sidecarURL(forImagePath: raw.path).path))
 
     try putPatch(patchA, beside: raw)
-    let change = try service.setRemovals(shoot: shoot, path: raw.path, removals: [removal("one")])
+    let change = try service.setRemovals(
+        shoot: shoot, path: raw.path, removals: [removal("one")], replacing: [])
     #expect(change.removals.list == [removal("one")])
 
     try FileManager.default.removeItem(at: Removals.patchURL(patchA, forImagePath: raw.path))
-    _ = try service.setRemovals(shoot: shoot, path: raw.path, removals: [removal("one")])
     #expect(throws: LibraryService.ServiceError.self) {
         try service.setRemovals(
-            shoot: shoot, path: raw.path, removals: [removal("one"), removal("two", patchB)])
+            shoot: shoot, path: raw.path, removals: [removal("one"), removal("two", patchB)],
+            replacing: [removal("one")])
     }
-
-    _ = try service.trashImages(shoot: shoot, paths: [other.path])
-    #expect(try listed()?.list == [removal("one")])
+    _ = try service.setRemovals(
+        shoot: shoot, path: raw.path, removals: [removal("one")], replacing: [removal("one")])
 }
 
-@Test func removalsANewerBuildWroteCannotBeReplaced() throws {
+@Test func theListOutlivesARescan() throws {
     let dir = try tempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let shoot = "2026-11-30_newer"
-    let raw = try fakeRaw("\(shoot)/DSC00007.ARW", in: dir)
-    let newer = sidecar(#"photopipe:Removals="[]" photopipe:Reader="2""#)
+    let shoot = "2026-11-30_rescan"
+    let (service, photos) = try serviceWithShoot(shoot, ["DSC00005.ARW", "DSC00006.ARW"], in: dir)
+    try putPatch(patchA, beside: photos[0])
+    _ = try service.setRemovals(
+        shoot: shoot, path: photos[0].path, removals: [removal("one")], replacing: [])
+
+    _ = try service.trashImages(shoot: shoot, paths: [photos[1].path])
+
+    #expect(try service.listImages(shoot: shoot).map(\.removals.list) == [[removal("one")]])
+}
+
+@Test func setRemovalsChecksTheFileNotWhatTheAppLastSaw() throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let shoot = "2026-11-30_stale"
+    let (service, photos) = try serviceWithShoot(shoot, ["DSC00007.ARW"], in: dir)
+    let raw = photos[0]
     let written = XMP.sidecarURL(forImagePath: raw.path)
-    try newer.write(to: written, atomically: true, encoding: .utf8)
-    let service = makeService(in: dir)
-    _ = try service.setRoot(path: dir.path, indexPath: dir.appendingPathComponent("index.sqlite").path)
+    try putPatch(patchA, beside: raw)
+    try putPatch(patchB, beside: raw)
+    _ = try service.setRemovals(
+        shoot: shoot, path: raw.path, removals: [removal("one")], replacing: [])
+    #expect(try service.listImages(shoot: shoot)[0].removals.list == [removal("one")])
 
     #expect(throws: LibraryService.ServiceError.self) {
-        try service.setRemovals(shoot: shoot, path: raw.path, removals: [])
+        try service.setRemovals(
+            shoot: shoot, path: raw.path, removals: [removal("two", patchB)], replacing: [])
+    }
+    #expect(XMP.read(file: try image(raw)).removals.list == [removal("one")])
+
+    let newer = sidecar(#"photopipe:Removals="[]" photopipe:Reader="2""#)
+    try newer.write(to: written, atomically: true, encoding: .utf8)
+    #expect(throws: LibraryService.ServiceError.self) {
+        try service.setRemovals(
+            shoot: shoot, path: raw.path, removals: [], replacing: [removal("one")])
     }
     #expect(try String(contentsOf: written, encoding: .utf8) == newer)
 }
@@ -218,12 +269,10 @@ func aListThisBuildCannotHoldIsUnreadableNotEmptyOrTrimmed(json: String) {
     let dir = try tempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
     let shoot = "2026-11-30_trash"
-    let raw = try fakeRaw("\(shoot)/DSC00008.ARW", in: dir)
-    let kept = try fakeRaw("\(shoot)/DSC00009.ARW", in: dir)
+    let (service, photos) = try serviceWithShoot(shoot, ["DSC00008.ARW", "DSC00009.ARW"], in: dir)
+    let (raw, kept) = (photos[0], photos[1])
     try putPatch(patchA, beside: raw)
     try putPatch(patchA, beside: kept)
-    let service = makeService(in: dir)
-    _ = try service.setRoot(path: dir.path, indexPath: dir.appendingPathComponent("index.sqlite").path)
 
     _ = try service.trashImages(shoot: shoot, paths: [raw.path])
 
@@ -242,10 +291,9 @@ func aListThisBuildCannotHoldIsUnreadableNotEmptyOrTrimmed(json: String) {
 
     for removals in [Removals(list: [removal("one")], readable: true), .unreadable] {
         let file = try image(jpg).with(removals: removals)
-        #expect(throws: Renderer.RenderError.self) {
+        #expect(throws: Renderer.RemovalsNotDrawn.self) {
             try renderer.exportJPEG(file: file, edit: .identity, quality: 0.9, to: out)
         }
     }
-    try renderer.exportJPEG(file: try image(jpg), edit: .identity, quality: 0.9, to: out)
-    #expect(FileManager.default.fileExists(atPath: out.path))
+    #expect(!FileManager.default.fileExists(atPath: out.path))
 }

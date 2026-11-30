@@ -119,7 +119,8 @@ public final class Dispatcher: Sendable {
         case "setRemovals":
             return try library.setRemovals(
                 shoot: request.string("shoot"), path: request.string("path"),
-                removals: required("removals", request.decoded("removals")))
+                removals: required("removals", request.decoded("removals")),
+                replacing: required("replacing", request.decoded("replacing")))
         case "rawDefaults":
             let asShot = try library.rawDefaults(
                 path: request.string("path"),

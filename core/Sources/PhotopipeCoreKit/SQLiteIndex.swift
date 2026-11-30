@@ -15,7 +15,8 @@ public final class SQLiteIndex: @unchecked Sendable {
     private let path: String
 
     private static let schema = 8
-    private static let schemaVersion = schema * 2 + (Masker.isAvailable ? 0 : 1)
+    private static let schemaVersion =
+        (schema * 100 + Removals.reader) * 2 + (Masker.isAvailable ? 0 : 1)
 
     public init(path: String) throws {
         self.path = path

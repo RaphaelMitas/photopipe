@@ -29,7 +29,7 @@ func exiftoolTag(_ tag: String, of url: URL) throws -> String {
 private let gray = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5))
     .cropped(to: CGRect(x: 0, y: 0, width: 32, height: 32))
 
-private func writeGrayJPEG(to url: URL) throws {
+func writeGrayJPEG(to url: URL) throws {
     try CIContext().writeJPEGRepresentation(
         of: gray, to: url, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
 }

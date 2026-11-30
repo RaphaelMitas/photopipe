@@ -166,11 +166,16 @@ public enum XMP {
             isRaw: isRaw,
             rotation: rotation(fromXMP: orientation(in: properties), base: baseOrientation),
             masks: properties.value(.photopipe, "Masks"))
+        let json = properties.value(.photopipe, "Removals")
+        let reader = properties.value(.photopipe, "Reader")
+        let namedButNotRead =
+            json == nil && reader == nil
+            && ["photopipe:Removals", "photopipe:Reader"].contains {
+                Data(packet).range(of: Data($0.utf8)) != nil
+            }
         return (
             validRating(properties.value(.xmp, "Rating")), validFlag(properties.value(.xmpDM, "pick")), edit,
-            Removals(
-                json: properties.value(.photopipe, "Removals"),
-                reader: properties.value(.photopipe, "Reader"))
+            namedButNotRead ? .unreadable : Removals(json: json, reader: reader)
         )
     }
 
@@ -217,6 +222,7 @@ public enum XMP {
     }
 
     public enum XMPError: Error {
+        case uncarriedTag(String)
         case unreadableOrientation(String)
     }
 
@@ -282,15 +288,11 @@ public enum XMP {
         }
     }
 
-    private static func embedded(_ name: String, in metadata: CGImageMetadata?) -> String? {
+    private static func embeddedString(_ name: String, in metadata: CGImageMetadata?) -> String? {
         metadata.flatMap {
             CGImageMetadataCopyStringValueWithPath($0, nil, "photopipe:\(name)" as CFString)
                 as String?
         }
-    }
-
-    private static func embeddedMasks(in metadata: CGImageMetadata?) -> String? {
-        embedded("Masks", in: metadata)
     }
 
     static func embedded(_ file: ImageFile) -> Judgment {
@@ -330,11 +332,12 @@ public enum XMP {
             rotation: rotation(
                 fromXMP: embeddedXMPOrientation(at: url),
                 base: baseOrientation(at: url) ?? 1),
-            masks: embeddedMasks(in: metadata))
+            masks: embeddedString("Masks", in: metadata))
         return (
             rating, pick, edit,
             Removals(
-                json: embedded("Removals", in: metadata), reader: embedded("Reader", in: metadata))
+                json: embeddedString("Removals", in: metadata),
+                reader: embeddedString("Reader", in: metadata))
         )
     }
 
@@ -446,8 +449,13 @@ public enum XMP {
         ]
     }
 
-    public static func writeRemovals(_ list: [Removal], file: ImageFile) throws {
-        try write(removalTags(list), clearing: list.isEmpty, file: file)
+    public static func writeRemovals(
+        _ list: [Removal], file: ImageFile, replacing allowed: (Removals) throws -> Void = { _ in }
+    ) throws {
+        try writeLock.withLock {
+            try allowed(read(file: file).removals)
+            try writeLocked(removalTags(list), clearing: list.isEmpty, file: file)
+        }
     }
 
     public static func writeEdit(
@@ -550,7 +558,7 @@ public enum XMP {
         encoder.outputFormatting = [.sortedKeys]
         let unread = masks(
             fromJSON: inSidecar
-                ? written?.value(.photopipe, "Masks") : embeddedMasks(in: metadata(at: fileURL))
+                ? written?.value(.photopipe, "Masks") : embeddedString("Masks", in: metadata(at: fileURL))
         ).unread
         let known = edit.masks.prefix(maskLimit - unread.count)
         let behind = Dictionary(grouping: unread) { entry in
@@ -577,20 +585,27 @@ public enum XMP {
         _ tags: [TagWrite], exifOrientationPin: Int? = nil, clearing: Bool, file: ImageFile
     ) throws {
         try writeLock.withLock {
-            #if os(macOS)
-                let sidecar = sidecarURL(forImagePath: file.path)
-                let target =
-                    try isOwnSidecar(sidecar)
-                    ? sidecar : file.embedsXMP ? URL(fileURLWithPath: file.path) : nil
-                if let target {
-                    return try ExifTool.shared.write(
-                        ["-overwrite_original"]
-                            + exiftoolArgs(tags, exifOrientationPin: exifOrientationPin)
-                            + [target.path])
-                }
-            #endif
-            try writeText(tags, clearing: clearing, file: file)
+            try writeLocked(
+                tags, exifOrientationPin: exifOrientationPin, clearing: clearing, file: file)
         }
+    }
+
+    private static func writeLocked(
+        _ tags: [TagWrite], exifOrientationPin: Int? = nil, clearing: Bool, file: ImageFile
+    ) throws {
+        #if os(macOS)
+            let sidecar = sidecarURL(forImagePath: file.path)
+            let target =
+                try isOwnSidecar(sidecar)
+                ? sidecar : file.embedsXMP ? URL(fileURLWithPath: file.path) : nil
+            if let target {
+                return try ExifTool.shared.write(
+                    ["-overwrite_original"]
+                        + exiftoolArgs(tags, exifOrientationPin: exifOrientationPin)
+                        + [target.path])
+            }
+        #endif
+        try writeText(tags, clearing: clearing, file: file)
     }
 
     static func writeText(_ tags: [TagWrite], clearing: Bool, file: ImageFile) throws {
@@ -602,8 +617,8 @@ public enum XMP {
     static func embeddedTags(_ file: ImageFile) throws -> [TagWrite] {
         let (rating, flag, edit, _) = embedded(file)
         let metadata = file.sidecarOnly ? nil : metadata(at: URL(fileURLWithPath: file.path))
-        let unread = masks(fromJSON: embeddedMasks(in: metadata)).unread
-        let own = ownTags(in: metadata)
+        let unread = masks(fromJSON: embeddedString("Masks", in: metadata)).unread
+        let own = try ownTags(in: metadata)
         guard
             (rating ?? 0) != 0 || (flag ?? 0) != 0 || !edit.isIdentity || !unread.isEmpty
                 || !own.isEmpty
@@ -613,19 +628,22 @@ public enum XMP {
         return ratingTags(rating ?? 0) + flagTags(flag ?? 0) + carriedEdit + own
     }
 
-    private static func ownTags(in metadata: CGImageMetadata?) -> [TagWrite] {
+    private static func ownTags(in metadata: CGImageMetadata?) throws -> [TagWrite] {
         guard let metadata else { return [] }
-        var tags: [TagWrite] = []
+        var found: [(name: String, plain: Bool)] = []
         CGImageMetadataEnumerateTagsUsingBlock(metadata, nil, nil) { _, tag in
-            guard
-                CGImageMetadataTagCopyNamespace(tag) as String? == TagWrite.Namespace.photopipe.uri,
-                let name = CGImageMetadataTagCopyName(tag) as String?, name != "Masks",
-                name.wholeMatch(of: /[A-Za-z][A-Za-z0-9]*/) != nil,
-                let value = CGImageMetadataTagCopyValue(tag) as? String
-            else { return true }
-            tags.append(TagWrite(.photopipe, name, .scalar(value)))
+            if CGImageMetadataTagCopyNamespace(tag) as String? == TagWrite.Namespace.photopipe.uri,
+                let name = CGImageMetadataTagCopyName(tag) as String?, name != "Masks"
+            {
+                found.append((name, CGImageMetadataTagGetType(tag) == .string))
+            }
             return true
         }
-        return tags.sorted { $0.name < $1.name }
+        return try found.sorted { $0.name < $1.name }.map { name, plain in
+            guard plain, name.wholeMatch(of: /[A-Za-z][A-Za-z0-9]*/) != nil,
+                let value = embeddedString(name, in: metadata)
+            else { throw XMPError.uncarriedTag(name) }
+            return TagWrite(.photopipe, name, .scalar(value))
+        }
     }
 }
