@@ -254,8 +254,7 @@ private func parsed(_ description: String, baseOrientation: Int = 1) -> XMP.Judg
     #expect(try exiftoolTag("-XMP-crs:Tint", of: sidecar) == "5", "the unset half is the raw's own")
     #expect(
         XMP.read(file: try image(arw)).edit == Edit(temperature: 6000, denoise: 0),
-        "the half pinned to the raw's own shot reads back as shot")
-    #expect(XMP.read(file: try image(arw)).edit.denoise == 0, "our own 0 still means off")
+        "the tint pinned to the raw's own shot reads as shot, and our own 0 denoise still means off")
 
     try XMP.writeEdit(Edit(exposure: 1, tint: 5), file: try image(arw), asShot: asShot)
     #expect(
