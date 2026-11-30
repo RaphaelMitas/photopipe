@@ -10,8 +10,13 @@ export const hitAt = (page: Page, x: number, y: number) =>
     [x, y],
   );
 
-export async function hitAtCenter(locator: Locator) {
+export async function centerOf(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error(`no box for ${locator}`);
-  return hitAt(locator.page(), box.x + box.width / 2, box.y + box.height / 2);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+export async function hitAtCenter(locator: Locator) {
+  const { x, y } = await centerOf(locator);
+  return hitAt(locator.page(), x, y);
 }

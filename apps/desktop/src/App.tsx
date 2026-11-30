@@ -287,6 +287,7 @@ export default function App() {
     flush: flushEdit,
     cancel: cancelEdit,
     hold: holdEdit,
+    holding: holdingEdit,
     busy: editBusy,
   } = useDebouncedEdit(writes.writeEdit, EDIT_COMMIT_MS);
   const readable = useCallback((image: ImageFile) => {
@@ -666,6 +667,13 @@ export default function App() {
     "settings.paste": () => (openShoot ? pasteSettings(pasteTargets) : false),
     "export.open": () => (openShoot ? openExport() : false),
     "editPanel.toggle": editPanelPref.toggle,
+    "crop.enter": () => {
+      if (!loupePhoto || holdingEdit()) return false;
+      if (!readable(loupePhoto)) return;
+      editPanelPref.set(true);
+      masks.select(null);
+      crop.enter();
+    },
     "mask.add": () => {
       if (!canMask) return false;
       editPanelPref.set(true);

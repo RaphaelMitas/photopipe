@@ -19,13 +19,17 @@ export function normalizedIn(
   };
 }
 
+export function blurFocus() {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+}
+
 export function capturePointer(event: {
   currentTarget: Element;
   pointerId: number;
 }) {
-  if (document.activeElement instanceof HTMLElement) {
-    document.activeElement.blur();
-  }
+  blurFocus();
   try {
     event.currentTarget.setPointerCapture(event.pointerId);
   } catch {}

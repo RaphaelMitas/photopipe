@@ -556,9 +556,7 @@ export function Loupe({
         )}
       </div>
       {filmstrip !== "off" && (
-        <div
-          className={cropping ? "pointer-events-none opacity-40" : undefined}
-        >
+        <div inert={cropping} className={cn(cropping && "opacity-40")}>
           <Filmstrip
             images={images}
             index={index}
