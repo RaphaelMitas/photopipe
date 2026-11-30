@@ -12,11 +12,11 @@ import {
   type Edit,
   editKey,
   type ImageFile,
-  shapeKey,
+  pointsKey,
   unedited,
 } from "./core";
 import { useMaskClickLimit } from "./queries";
-import type { MaskSession } from "./useMaskSession";
+import type { SelectionOwner, SelectionTool } from "./useSelectionTool";
 
 type Ask = CoreMethods["maskAt"]["params"];
 type Wanted = { ask: Ask; scene: string };
@@ -30,15 +30,16 @@ type Cursor = {
 const CLICK_SLOP = 4;
 const PREVIEW_MAX_PIXEL = 1024;
 
-export function useMaskPick(
+export function useSelectionPick(
   image: ImageFile | undefined,
   edit: Edit,
-  masks: MaskSession,
+  tool: SelectionTool,
   framedFractionAt: (cursor: Cursor) => { x: number; y: number } | null,
 ) {
   const frame = unedited(edit);
-  const target = masks.target;
-  const scene = `${image?.path}|${editKey(frame)}|${masks.creating}|${target?.id}|${target && shapeKey(target)}`;
+  const owner = tool.owner;
+  const refines = owner?.refines;
+  const scene = `${image?.path}|${editKey(frame)}|${!!owner?.start}|${refines?.id}|${refines?.inverted}|${refines && pointsKey(refines.points)}|${tool.mode}`;
   const clickLimit = useMaskClickLimit();
   const [answer, setAnswer] = useState<{ scene: string; png: string } | null>(
     null,
@@ -49,19 +50,25 @@ export function useMaskPick(
     asking: false,
   });
   const pressed = useRef<{ x: number; y: number } | null>(null);
-  const live = useRef<{ masks: MaskSession; scene: string } | null>(null);
+  const live = useRef<{ owner: SelectionOwner | null; scene: string } | null>(
+    null,
+  );
   useLayoutEffect(() => {
-    live.current = { masks, scene };
+    live.current = { owner, scene };
     return () => {
       live.current = null;
     };
   });
 
   const askAt = (cursor: Cursor) => {
-    const modified = cursor.shiftKey || cursor.altKey;
-    const refined = modified && target?.source === "click" ? target : null;
-    if (!image || !clickLimit || (modified ? !refined : !masks.creating))
-      return null;
+    if (!image || !clickLimit || !owner) return null;
+    const mode = cursor.altKey
+      ? "subtract"
+      : cursor.shiftKey
+        ? "add"
+        : tool.mode;
+    const refined = mode ? owner.refines : null;
+    if (mode ? !refined : !owner.start) return null;
     const spot = framedFractionAt(cursor);
     if (!spot) return null;
     const ask: Ask = {
@@ -70,7 +77,7 @@ export function useMaskPick(
       points: refined?.points ?? [],
       inverted: refined?.inverted ?? false,
       ...spot,
-      include: cursor.altKey === (refined?.inverted ?? false),
+      include: (mode === "subtract") === (refined?.inverted ?? false),
       maxPixel: PREVIEW_MAX_PIXEL,
     };
     const full = (refined?.points.length ?? 0) >= clickLimit;
@@ -108,7 +115,9 @@ export function useMaskPick(
     const asked = travelled <= CLICK_SLOP ? askAt(event) : null;
     if (!asked) return;
     if (asked.full) {
-      toast("This mask cannot take more clicks", { id: "mask-clicks" });
+      toast("This selection cannot take more clicks", {
+        id: "selection-clicks",
+      });
       return;
     }
     setPicking(true);
@@ -116,11 +125,11 @@ export function useMaskPick(
       const { point } = await coreRequest("maskAt", asked.ask);
       const now = live.current;
       if (now?.scene !== scene) return;
-      if (asked.refined) now.masks.refine(asked.refined, point);
-      else now.masks.click(point);
+      if (asked.refined) now.owner?.refines?.add(point);
+      else now.owner?.start?.(point);
       show(null);
     } catch (error) {
-      toast.error("Could not mask that", { description: String(error) });
+      toast.error("Could not select that", { description: String(error) });
     } finally {
       setPicking(false);
     }
@@ -129,7 +138,8 @@ export function useMaskPick(
   return {
     preview: answer?.scene === scene ? answer.png : null,
     busy: picking,
-    crosshair: clickLimit > 0 && masks.creating,
+    crosshair:
+      clickLimit > 0 && !!owner && (!!owner.start || tool.mode !== null),
     claims: (cursor: Cursor) => askAt(cursor) !== null,
     onClick,
     photoProps: {

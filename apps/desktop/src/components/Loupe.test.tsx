@@ -21,6 +21,7 @@ import { type CropDraft, draftFromEdit } from "@/lib/crop";
 import { makeImage } from "@/lib/test-image";
 import { noModels } from "@/lib/test-models";
 import type { MaskSession } from "@/lib/useMaskSession";
+import type { SelectionTool } from "@/lib/useSelectionTool";
 import { EditSidebar } from "./EditPanel";
 import { filmstripPref } from "./Filmstrip";
 import { autoAdvancePref, Loupe, type LoupeStacks } from "./Loupe";
@@ -55,6 +56,7 @@ const editWith = (exposure: number): Edit => ({ ...identityEdit, exposure });
 const noMasks: MaskSession = {
   target: null,
   creating: false,
+  selecting: null,
   shown: null,
   fading: false,
   toggleField: vi.fn(),
@@ -62,8 +64,6 @@ const noMasks: MaskSession = {
   hoverChip: vi.fn(),
   hoverRow: vi.fn(),
   add: vi.fn(),
-  click: vi.fn(),
-  refine: vi.fn(),
   select: vi.fn(),
   toggleHidden: vi.fn(),
   invert: vi.fn(),
@@ -72,6 +72,8 @@ const noMasks: MaskSession = {
   toggleOverlay: vi.fn(),
   endFlash: vi.fn(),
 };
+
+const noSelect: SelectionTool = { owner: null, mode: null, arm: vi.fn() };
 
 function tap(element: Element) {
   fireEvent.pointerDown(element);
@@ -119,6 +121,7 @@ function renderLoupe(
           cancel: onCancelCrop,
         }}
         masks={noMasks}
+        select={noSelect}
         stacks={stacks}
         split={split}
         onEditChange={onEditChange}
@@ -632,6 +635,7 @@ describe("EditSidebar", () => {
               cancel: onCancelCrop,
             }}
             masks={noMasks}
+            select={noSelect}
             split={false}
             onToggleSplit={vi.fn()}
             canPaste={false}

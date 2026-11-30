@@ -118,6 +118,7 @@ import { useCropSession } from "@/lib/useCropSession";
 import { useDebouncedEdit } from "@/lib/useDebouncedEdit";
 import { useMaskSession } from "@/lib/useMaskSession";
 import { useRecordedWrites } from "@/lib/useRecordedWrites";
+import { useSelectionTool } from "@/lib/useSelectionTool";
 import { useUpdater } from "@/lib/useUpdater";
 
 const NO_HELD = { key: "", paths: [] };
@@ -479,6 +480,7 @@ export default function App() {
   const crop = useCropSession(loupePhoto, loupeEdit, changeEdit);
   const cropping = crop.draft !== null;
   const masks = useMaskSession(loupePhoto, loupeEdit, changeEdit, editOpen);
+  const select = useSelectionTool(masks.selecting);
   const canMask = useCanMask();
 
   const focusPath = useMemo(() => {
@@ -846,6 +848,7 @@ export default function App() {
       edit={loupeEdit}
       crop={crop}
       masks={masks}
+      select={select}
       split={split}
       stacks={
         loupeStacks && currentStack
@@ -1100,6 +1103,7 @@ export default function App() {
                 onHold={holdEdit}
                 crop={crop}
                 masks={masks}
+                select={select}
                 split={split}
                 onToggleSplit={toggleSplit}
                 canPaste={clipboard !== null}

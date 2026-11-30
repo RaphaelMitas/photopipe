@@ -1,4 +1,9 @@
-import { type ImageFile, identityEdit } from "./core";
+import {
+  type ImageFile,
+  identityAdjust,
+  identityEdit,
+  type Mask,
+} from "./core";
 
 export function makeImage(
   rel: string,
@@ -24,6 +29,15 @@ export function makeImage(
     ...overrides,
   };
 }
+
+export const makeClickMask = (id: string): Mask => ({
+  id,
+  source: "click",
+  points: [{ x: 0.5, y: 0.5, include: true }],
+  inverted: false,
+  hidden: false,
+  adjust: identityAdjust,
+});
 
 export const rels = (images: { rel: string }[]) =>
   images.map((image) => image.rel);

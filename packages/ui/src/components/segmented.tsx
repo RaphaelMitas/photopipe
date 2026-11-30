@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
 
 export function Segmented<T extends string>({
@@ -7,8 +8,8 @@ export function Segmented<T extends string>({
   disabled,
   onChange,
 }: {
-  value: T;
-  options: readonly [T, string][];
+  value: T | null;
+  options: readonly [T, ReactNode][];
   testid: string;
   disabled?: readonly T[];
   onChange: (value: T) => void;

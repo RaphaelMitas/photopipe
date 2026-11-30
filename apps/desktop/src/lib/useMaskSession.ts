@@ -5,9 +5,9 @@ import {
   identityAdjust,
   type LocalAdjust,
   type Mask,
-  type MaskPoint,
   type MaskShape,
 } from "./core";
+import type { SelectionOwner } from "./useSelectionTool";
 
 type Stored = {
   path: string;
@@ -68,6 +68,32 @@ export function useMaskSession(
     return id;
   };
 
+  const refined = target?.source === "click" ? target : null;
+  const selecting: SelectionOwner | null =
+    creating || refined
+      ? {
+          start: creating
+            ? (point) => {
+                const id = append({
+                  source: "click",
+                  inverted: false,
+                  points: [point],
+                });
+                patch({ target: id, flash: id });
+              }
+            : null,
+          refines: refined && {
+            id: refined.id,
+            points: refined.points,
+            inverted: refined.inverted,
+            add: (point) => {
+              change(refined.id, { points: [...refined.points, point] });
+              patch({ flash: refined.id });
+            },
+          },
+        }
+      : null;
+
   const held: MaskShape | null =
     (creating ? current?.chip : null) ??
     byId(current?.row) ??
@@ -76,6 +102,7 @@ export function useMaskSession(
   return {
     target,
     creating,
+    selecting,
     shown: held ?? byId(flash),
     fading: held === null,
     toggleField: () => patch({ creating: !creating, chip: null }),
@@ -85,14 +112,6 @@ export function useMaskSession(
     add: (shape: MaskShape) => {
       const id = append(shape);
       patch({ target: id, creating: false, chip: null, flash: id });
-    },
-    click: (point: MaskPoint) => {
-      const id = append({ source: "click", inverted: false, points: [point] });
-      patch({ target: id, flash: id });
-    },
-    refine: (mask: Mask, point: MaskPoint) => {
-      change(mask.id, { points: [...mask.points, point] });
-      patch({ flash: mask.id });
     },
     select: (id: string | null) =>
       patch({ target: id, creating: false, chip: null, flash: id }),

@@ -55,6 +55,7 @@ import {
 } from "@/lib/rawDecoder";
 import type { CropSession } from "@/lib/useCropSession";
 import type { MaskSession } from "@/lib/useMaskSession";
+import type { SelectionTool } from "@/lib/useSelectionTool";
 import { CropPanel } from "./CropTool";
 import { CurveEditor } from "./CurveEditor";
 import { DecoderSegmented } from "./DecoderSegmented";
@@ -68,6 +69,7 @@ type Props = {
   onChange: (edit: Edit) => void;
   crop: CropSession;
   masks: MaskSession;
+  select: SelectionTool;
 };
 
 function SliderRows<Key extends SliderSpec["key"]>({
@@ -194,7 +196,14 @@ function Group({
   );
 }
 
-export function EditPanel({ image, edit, onChange, crop, masks }: Props) {
+export function EditPanel({
+  image,
+  edit,
+  onChange,
+  crop,
+  masks,
+  select,
+}: Props) {
   const raw = image.isRaw;
   const rawDefaults = useRawDefaults(raw ? image : undefined);
   const render = useRender(image, useDeferredEdit(image, edit));
@@ -238,9 +247,17 @@ export function EditPanel({ image, edit, onChange, crop, masks }: Props) {
               id="masks"
               title="Masks"
               badge={edit.masks.length || null}
-              onToggle={masks.cancel}
+              onToggle={() => {
+                masks.cancel();
+                select.arm(null);
+              }}
             >
-              <MaskList image={image} edit={edit} masks={masks} />
+              <MaskList
+                image={image}
+                edit={edit}
+                masks={masks}
+                select={select}
+              />
             </Group>
           </div>
           <Separator />
@@ -489,6 +506,7 @@ export function EditSidebar({
   onPasteSettings,
   onClose,
   masks,
+  select,
 }: Props & {
   onHold: () => void;
   split: boolean;
@@ -583,6 +601,7 @@ export function EditSidebar({
             onChange={onChange}
             crop={crop}
             masks={masks}
+            select={select}
           />
         ) : (
           <p
