@@ -9,14 +9,8 @@ import {
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { noModels } from "@/lib/test-models";
-import {
-  type Edit,
-  type ImageFile,
-  identityAdjust,
-  identityEdit,
-  type Mask,
-} from "./core";
-import { makeImage } from "./test-image";
+import { type Edit, type ImageFile, identityEdit, type Mask } from "./core";
+import { makeClickMask, makeImage } from "./test-image";
 import { useMaskSession } from "./useMaskSession";
 import { useSelectionPick } from "./useSelectionPick";
 import { useSelectionTool } from "./useSelectionTool";
@@ -37,15 +31,6 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 const image = makeImage("a.ARW");
-
-const mask = (id: string, source: Mask["source"]): Mask => ({
-  id,
-  source,
-  inverted: false,
-  hidden: false,
-  points: source === "click" ? [{ x: 0.2, y: 0.2, include: true }] : [],
-  adjust: identityAdjust,
-});
 
 function Photo({
   masks: initial = [],
@@ -133,7 +118,7 @@ it("an armed toggle refines the selected click mask without a modifier key, and 
     asked.push(params ?? {});
     return { png: "", point: { x: 0.5, y: 0.5, include: params?.include } };
   });
-  show(<Photo masks={[mask("one", "click"), mask("two", "click")]} />);
+  show(<Photo masks={[makeClickMask("one"), makeClickMask("two")]} />);
   const tap = () => {
     const photo = screen.getByText(/ready|waiting/);
     fireEvent.pointerDown(photo, { button: 0 });
@@ -141,7 +126,6 @@ it("an armed toggle refines the selected click mask without a modifier key, and 
   };
 
   fireEvent.click(screen.getByText("one has 1"));
-  await screen.findByText("waiting");
   tap();
   expect(asked).toHaveLength(0);
 
@@ -149,7 +133,7 @@ it("an armed toggle refines the selected click mask without a modifier key, and 
   await screen.findByText("ready");
   tap();
   await screen.findByText("one has 2");
-  expect(asked[0]).toMatchObject({ include: true, points: [{ x: 0.2 }] });
+  expect(asked[0]).toMatchObject({ include: true, points: [{ x: 0.5 }] });
 
   fireEvent.click(screen.getByText("subtract off"));
   tap();
@@ -162,12 +146,4 @@ it("an armed toggle refines the selected click mask without a modifier key, and 
   expect(screen.getByText("subtract off")).toBeTruthy();
   tap();
   expect(asked).toHaveLength(2);
-});
-
-it("a Subject mask cannot be armed, because it takes no clicks", async () => {
-  invoke.mockImplementation(async () => noModels(16));
-  show(<Photo masks={[mask("subject", "subject")]} />);
-  fireEvent.click(screen.getByText("subject has 0"));
-  fireEvent.click(screen.getByText("add off"));
-  expect(screen.getByText("add off")).toBeTruthy();
 });

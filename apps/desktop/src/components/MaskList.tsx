@@ -2,7 +2,7 @@ import { Button } from "@photopipe/ui/components/button";
 import { Kbd } from "@photopipe/ui/components/kbd";
 import { cn } from "@photopipe/ui/lib/utils";
 import { Contrast, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import {
   type Edit,
   fileSrc,
@@ -50,17 +50,13 @@ export function MaskList({
             name="Photo"
           />
           {edit.masks.map((mask) => (
-            <MaskRow
-              key={mask.id}
-              image={image}
-              edit={edit}
-              mask={mask}
-              masks={masks}
-            />
+            <Fragment key={mask.id}>
+              <MaskRow image={image} edit={edit} mask={mask} masks={masks} />
+              {masks.target?.id === mask.id && <SelectionField tool={select} />}
+            </Fragment>
           ))}
         </>
       )}
-      <SelectionField tool={select} />
       {masks.creating ? (
         <div
           ref={reveal}

@@ -5,11 +5,12 @@ export type SelectionMode = "add" | "subtract";
 
 export type SelectionOwner = {
   id: string;
-  key: string;
-  refines: { points: MaskPoint[]; inverted: boolean } | null;
-  starts: boolean;
-  start: (point: MaskPoint) => void;
-  refine: (point: MaskPoint) => void;
+  start: ((point: MaskPoint) => void) | null;
+  refines: {
+    points: MaskPoint[];
+    inverted: boolean;
+    add: (point: MaskPoint) => void;
+  } | null;
 };
 
 export function useSelectionTool(owner: SelectionOwner | null) {
@@ -24,10 +25,12 @@ export function useSelectionTool(owner: SelectionOwner | null) {
   return {
     owner,
     mode,
-    arm: (next: SelectionMode) => {
-      if (refinable !== null)
-        setArmed(mode === next ? null : { id: refinable, mode: next });
-    },
+    arm: (next: SelectionMode | null) =>
+      setArmed(
+        refinable === null || next === null || next === mode
+          ? null
+          : { id: refinable, mode: next },
+      ),
   };
 }
 

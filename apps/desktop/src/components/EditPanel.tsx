@@ -247,7 +247,10 @@ export function EditPanel({
               id="masks"
               title="Masks"
               badge={edit.masks.length || null}
-              onToggle={masks.cancel}
+              onToggle={() => {
+                masks.cancel();
+                select.arm(null);
+              }}
             >
               <MaskList
                 image={image}

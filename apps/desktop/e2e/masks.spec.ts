@@ -198,6 +198,16 @@ test("Add and Subtract refine the selected click mask with plain clicks, and sta
   await expect(history).toHaveCount(4);
   await page.keyboard.press("Escape");
 
+  await add.click();
+  await page.getByTestId("edit-group-masks").click();
+  await expect(add).toHaveCount(0);
+  await photo.click({ position: { x: 340, y: 150 } });
+  await page.getByTestId("edit-group-masks").click();
+  await expect(add).toHaveAttribute("aria-pressed", "false");
+  await page.getByTestId("history-toggle").click();
+  await expect(history).toHaveCount(4);
+  await page.keyboard.press("Escape");
+
   await page.keyboard.press("m");
   await page.getByTestId("mask-chip-subject").click();
   await expect(add).toHaveCount(0);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Edit, identityAdjust, identityEdit, type Mask } from "./core";
 import { type EditClipboard, pasteEdit } from "./editClipboard";
+import { makeClickMask } from "./test-image";
 
 const source: Edit = {
   ...identityEdit,
@@ -130,18 +131,10 @@ describe("pasteEdit", () => {
     expect(pasted.masks).toEqual([mask]);
   });
 
-  const click = (id: string): Mask => ({
-    id,
-    source: "click",
-    points: [{ x: 0.5, y: 0.5, include: true }],
-    inverted: false,
-    hidden: false,
-    adjust: identityAdjust,
-  });
-  const chip: Mask = { ...click("chip"), source: "people", points: [] };
+  const chip: Mask = { ...makeClickMask("chip"), source: "people", points: [] };
 
   it("changes nothing when pasted back onto its own photo", () => {
-    const edit: Edit = { ...source, masks: [click("own"), chip] };
+    const edit: Edit = { ...source, masks: [makeClickMask("own"), chip] };
 
     const pasted = pasteEdit(edit, { ...clipboard, edit }, true);
 
@@ -150,12 +143,15 @@ describe("pasteEdit", () => {
 
   it("leaves a click mask on the photo it was clicked on", () => {
     const pasted = pasteEdit(
-      { ...identityEdit, masks: [click("own")] },
-      { ...clipboard, edit: { ...source, masks: [click("theirs"), chip] } },
+      { ...identityEdit, masks: [makeClickMask("own")] },
+      {
+        ...clipboard,
+        edit: { ...source, masks: [makeClickMask("theirs"), chip] },
+      },
       true,
     );
 
-    expect(pasted.masks).toEqual([chip, click("own")]);
+    expect(pasted.masks).toEqual([chip, makeClickMask("own")]);
   });
 
   it("carries white balance between two non-raw photos", () => {

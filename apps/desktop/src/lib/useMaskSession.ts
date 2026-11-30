@@ -6,7 +6,6 @@ import {
   type LocalAdjust,
   type Mask,
   type MaskShape,
-  shapeKey,
 } from "./core";
 import type { SelectionOwner } from "./useSelectionTool";
 
@@ -69,26 +68,28 @@ export function useMaskSession(
     return id;
   };
 
-  const refines = target?.source === "click" ? target : null;
+  const refined = target?.source === "click" ? target : null;
   const selecting: SelectionOwner | null =
-    creating || refines
+    creating || refined
       ? {
           id: target?.id ?? "",
-          key: `${creating}|${target ? shapeKey(target) : ""}`,
-          refines,
-          starts: creating,
-          start: (point) => {
-            const id = append({
-              source: "click",
-              inverted: false,
-              points: [point],
-            });
-            patch({ target: id, flash: id });
-          },
-          refine: (point) => {
-            if (!refines) return;
-            change(refines.id, { points: [...refines.points, point] });
-            patch({ flash: refines.id });
+          start: creating
+            ? (point) => {
+                const id = append({
+                  source: "click",
+                  inverted: false,
+                  points: [point],
+                });
+                patch({ target: id, flash: id });
+              }
+            : null,
+          refines: refined && {
+            points: refined.points,
+            inverted: refined.inverted,
+            add: (point) => {
+              change(refined.id, { points: [...refined.points, point] });
+              patch({ flash: refined.id });
+            },
           },
         }
       : null;

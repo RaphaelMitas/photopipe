@@ -12,6 +12,7 @@ import {
   type Edit,
   editKey,
   type ImageFile,
+  pointsKey,
   unedited,
 } from "./core";
 import { useMaskClickLimit } from "./queries";
@@ -37,7 +38,8 @@ export function useSelectionPick(
 ) {
   const frame = unedited(edit);
   const owner = tool.owner;
-  const scene = `${image?.path}|${editKey(frame)}|${owner?.id}|${owner?.key}|${tool.mode}`;
+  const refines = owner?.refines;
+  const scene = `${image?.path}|${editKey(frame)}|${owner?.id}|${!!owner?.start}|${refines?.inverted}|${refines && pointsKey(refines.points)}|${tool.mode}`;
   const clickLimit = useMaskClickLimit();
   const [answer, setAnswer] = useState<{ scene: string; png: string } | null>(
     null,
@@ -66,7 +68,7 @@ export function useSelectionPick(
         ? "add"
         : tool.mode;
     const refined = mode ? owner.refines : null;
-    if (mode ? !refined : !owner.starts) return null;
+    if (mode ? !refined : !owner.start) return null;
     const spot = framedFractionAt(cursor);
     if (!spot) return null;
     const ask: Ask = {
@@ -123,8 +125,8 @@ export function useSelectionPick(
       const { point } = await coreRequest("maskAt", asked.ask);
       const now = live.current;
       if (now?.scene !== scene) return;
-      if (asked.refined) now.owner?.refine(point);
-      else now.owner?.start(point);
+      if (asked.refined) now.owner?.refines?.add(point);
+      else now.owner?.start?.(point);
       show(null);
     } catch (error) {
       toast.error("Could not select that", { description: String(error) });
@@ -137,7 +139,7 @@ export function useSelectionPick(
     preview: answer?.scene === scene ? answer.png : null,
     busy: picking,
     crosshair:
-      clickLimit > 0 && !!owner && (owner.starts || tool.mode !== null),
+      clickLimit > 0 && !!owner && (!!owner.start || tool.mode !== null),
     claims: (cursor: Cursor) => askAt(cursor) !== null,
     onClick,
     photoProps: {
