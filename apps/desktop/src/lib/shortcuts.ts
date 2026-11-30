@@ -183,7 +183,7 @@ export const ratingHandlers = (rate: (rating: number) => unknown): Handlers =>
 
 const registrations: { current: Registration }[] = [];
 const claims: Context[] = [];
-const SPECIFICITY: readonly Context[] = ["crop", "loupe", "browser"];
+const SPECIFICITY: readonly Context[] = ["crop", "remove", "loupe", "browser"];
 
 export const activeContext = (): Context =>
   SPECIFICITY.find((context) => claims.includes(context)) ?? "browser";

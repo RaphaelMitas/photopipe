@@ -1,10 +1,11 @@
-export type Context = "browser" | "loupe" | "crop";
+export type Context = "browser" | "loupe" | "crop" | "remove";
 
 export const GROUPS = [
   "Culling",
   "Browser",
   "Loupe",
   "Crop",
+  "Remove",
   "Everywhere",
 ] as const;
 
@@ -19,7 +20,8 @@ export type ActionDef = {
 };
 
 const PHOTOS = ["browser", "loupe"] as const;
-const ANYWHERE = ["browser", "loupe", "crop"] as const;
+const ANYWHERE = ["browser", "loupe", "crop", "remove"] as const;
+const UNDOABLE = ["browser", "loupe", "remove"] as const;
 
 const DEFINITIONS = {
   "rate.0": {
@@ -157,6 +159,24 @@ const DEFINITIONS = {
     contexts: ["loupe"],
     keys: ["m"],
   },
+  "remove.add": {
+    label: "Remove something",
+    group: "Loupe",
+    contexts: ["loupe", "remove"],
+    keys: ["q"],
+  },
+  "remove.apply": {
+    label: "Remove what is marked",
+    group: "Remove",
+    contexts: ["remove"],
+    keys: ["enter"],
+  },
+  "remove.cancel": {
+    label: "Stop removing",
+    group: "Remove",
+    contexts: ["remove"],
+    keys: ["escape"],
+  },
   "mask.overlay": {
     label: "Show the mask",
     group: "Loupe",
@@ -226,14 +246,14 @@ const DEFINITIONS = {
   "history.undo": {
     label: "Undo",
     group: "Everywhere",
-    contexts: PHOTOS,
+    contexts: UNDOABLE,
     keys: ["meta+z"],
     repeat: true,
   },
   "history.redo": {
     label: "Redo",
     group: "Everywhere",
-    contexts: PHOTOS,
+    contexts: UNDOABLE,
     keys: ["shift+meta+z"],
     repeat: true,
   },

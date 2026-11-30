@@ -292,7 +292,7 @@ private final class Harness {
     #expect(entries.first?["bytes"]?.intValue == ModelEntry.lama.bytes)
 }
 
-@Test func theCropHoldsFourTimesTheHoleInsideThePhoto() {
+@Test func theCropHoldsFourTimesTheHolesThinSideInsideThePhoto() {
     let photo = CGRect(x: 0, y: 0, width: 6000, height: 4000)
 
     #expect(
@@ -300,11 +300,15 @@ private final class Harness {
             == CGRect(x: 0, y: 0, width: 1024, height: 1024))
     #expect(
         LaMa.crop(around: CGRect(x: 3000, y: 2000, width: 500, height: 300), in: photo)
-            == CGRect(x: 2250, y: 1150, width: 2000, height: 2000))
+            == CGRect(x: 2650, y: 1550, width: 1200, height: 1200))
     #expect(
         LaMa.crop(around: CGRect(x: 0, y: 0, width: 1000, height: 1000), in: photo)
             == CGRect(x: 0, y: 0, width: 4000, height: 4000))
-    #expect(LaMa.crop(around: CGRect(x: 0, y: 0, width: 1001, height: 1000), in: photo) == nil)
+    #expect(
+        LaMa.crop(around: CGRect(x: 2000, y: 500, width: 400, height: 1600), in: photo)
+            == CGRect(x: 1200, y: 300, width: 2000, height: 2000),
+        "a standing person is sized by their width, with room for their height")
+    #expect(LaMa.crop(around: CGRect(x: 0, y: 0, width: 400, height: 3300), in: photo) == nil)
     #expect(LaMa.crop(around: CGRect(x: 500, y: 2000, width: 5000, height: 20), in: photo) == nil)
 }
 

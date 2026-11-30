@@ -95,6 +95,7 @@ public func enrich(_ file: ImageFile) -> ImageFile {
         rating: read.rating,
         flag: read.flag,
         edit: read.edit,
+        removals: read.removals,
         dimensions: header.dimensions ?? Dimensions.fallback,
         enriched: true,
         captured: header.captured,
@@ -115,7 +116,8 @@ public func carryEnrichment(
                 exif: known.exif)
             guard known.enriched, known.sidecarMtime == image.sidecarMtime else { return header }
             return header.with(
-                rating: known.rating, flag: known.flag, edit: known.edit, enriched: true)
+                rating: known.rating, flag: known.flag, edit: known.edit,
+                removals: known.removals, enriched: true)
         }
     }
     let shoots = walked.shoots.map { shoot in

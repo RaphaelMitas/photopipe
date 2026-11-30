@@ -269,3 +269,18 @@ test("a system that cannot mask has no Masks group and M opens nothing", async (
   await expect(page.getByTestId("mask-add")).toHaveCount(0);
   await expect(page.getByTestId("mask-field")).toHaveCount(0);
 });
+
+test("the plus in a collapsed group's title opens the group with its field", async ({
+  page,
+}) => {
+  await openZell(page);
+  await page.getByTestId("thumb").first().click();
+  await page.getByTestId("edit-group-masks").click();
+  await page.getByTestId("mask-add").click();
+  await expect(page.getByTestId("mask-field")).toBeVisible();
+
+  await page.getByTestId("edit-group-remove").click();
+  await page.getByTestId("remove-add").click();
+  await expect(page.getByTestId("remove-field")).toBeVisible();
+  await expect(page.getByTestId("mask-field")).toHaveCount(0);
+});

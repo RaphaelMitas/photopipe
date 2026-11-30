@@ -20,6 +20,7 @@ import { bindingsOf, useOverrides } from "@/lib/shortcuts";
 const TITLES: Record<Context, string> = {
   browser: "Browser shortcuts",
   loupe: "Loupe shortcuts",
+  remove: "Remove shortcuts",
   crop: "Crop shortcuts",
 };
 

@@ -45,6 +45,7 @@ function Photo({
     edit,
     changeEdit ?? ((_, next) => setEdit(next)),
     true,
+    () => {},
   );
   const select = useSelectionTool(masks.selecting);
   const pick = useSelectionPick(image, edit, select, () => ({

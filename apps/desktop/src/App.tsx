@@ -71,6 +71,7 @@ import {
   useCanMask,
   useEnriched,
   useExportJobs,
+  useFillModel,
   useImages,
   useLibrarySync,
   useReveal,
@@ -118,6 +119,7 @@ import { useCropSession } from "@/lib/useCropSession";
 import { useDebouncedEdit } from "@/lib/useDebouncedEdit";
 import { useMaskSession } from "@/lib/useMaskSession";
 import { useRecordedWrites } from "@/lib/useRecordedWrites";
+import { useRemoveSession } from "@/lib/useRemoveSession";
 import { useSelectionTool } from "@/lib/useSelectionTool";
 import { useUpdater } from "@/lib/useUpdater";
 
@@ -479,8 +481,28 @@ export default function App() {
   };
   const crop = useCropSession(loupePhoto, loupeEdit, changeEdit);
   const cropping = crop.draft !== null;
-  const masks = useMaskSession(loupePhoto, loupeEdit, changeEdit, editOpen);
-  const select = useSelectionTool(masks.selecting);
+  const fillReady = useFillModel().model?.state === "ready";
+  const masks = useMaskSession(
+    loupePhoto,
+    loupeEdit,
+    changeEdit,
+    editOpen,
+    () => {
+      editGroupPref("masks").set(true);
+      remove.close();
+    },
+  );
+  const remove = useRemoveSession(
+    loupePhoto,
+    writes,
+    fillReady,
+    editOpen,
+    () => {
+      editGroupPref("remove").set(true);
+      masks.select(null);
+    },
+  );
+  const select = useSelectionTool(remove.selecting ?? masks.selecting);
   const canMask = useCanMask();
 
   const focusPath = useMemo(() => {
@@ -616,6 +638,7 @@ export default function App() {
   );
   const travel = useCallback(
     (direction: HistoryDirection) => {
+      if (remove.busy) return;
       flushEdit();
       void stepHistory(direction, showPhoto).then((entry) => {
         if (!entry) return;
@@ -623,10 +646,11 @@ export default function App() {
         toast(`${verb} ${historyLabel(entry)}`, { id: "history" });
       });
     },
-    [flushEdit, showPhoto],
+    [flushEdit, showPhoto, remove.busy],
   );
   const jump = useCallback(
     (entry: HistoryEntry | null) => {
+      if (remove.busy) return;
       flushEdit();
       if (entry) showPhoto(entry);
       void jumpHistory(entry).then((steps) => {
@@ -636,7 +660,7 @@ export default function App() {
         });
       });
     },
-    [flushEdit, showPhoto],
+    [flushEdit, showPhoto, remove.busy],
   );
 
   useEffect(() => {
@@ -662,7 +686,7 @@ export default function App() {
       setSheetContext(activeContext());
       setSheetOpen(true);
     },
-    "history.undo": () => (openShoot ? travel("undo") : false),
+    "history.undo": () => remove.undo() || (openShoot ? travel("undo") : false),
     "history.redo": () => (openShoot ? travel("redo") : false),
     "history.show": () => (openShoot ? setHistoryOpen((open) => !open) : false),
     "settings.copy": () => (copySource ? copySettings(copySource) : false),
@@ -676,10 +700,14 @@ export default function App() {
       masks.select(null);
       crop.enter();
     },
+    "remove.add": () => {
+      if (!canMask || !loupePhoto) return false;
+      editPanelPref.set(true);
+      remove.toggle();
+    },
     "mask.add": () => {
       if (!canMask) return false;
       editPanelPref.set(true);
-      editGroupPref("masks").set(true);
       masks.toggleField();
     },
     "stacks.toggle": stacksPref.toggle,
@@ -771,7 +799,7 @@ export default function App() {
       ),
     trash: trashFiles,
     trashBlocked,
-    busy: () => cropping || editBusy(),
+    busy: () => cropping || editBusy() || remove.busy,
     save: flushEdit,
   });
 
@@ -848,6 +876,7 @@ export default function App() {
       edit={loupeEdit}
       crop={crop}
       masks={masks}
+      remove={remove}
       select={select}
       split={split}
       stacks={
@@ -1103,6 +1132,7 @@ export default function App() {
                 onHold={holdEdit}
                 crop={crop}
                 masks={masks}
+                remove={remove}
                 select={select}
                 split={split}
                 onToggleSplit={toggleSplit}

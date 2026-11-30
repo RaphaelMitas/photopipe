@@ -1,4 +1,5 @@
 import { Button } from "@photopipe/ui/components/button";
+import { Kbd } from "@photopipe/ui/components/kbd";
 import { Separator } from "@photopipe/ui/components/separator";
 import {
   Tooltip,
@@ -12,6 +13,7 @@ import {
   Copy,
   Crop,
   Info,
+  Plus,
   RotateCcw,
   SquareSplitHorizontal,
   X,
@@ -53,13 +55,16 @@ import {
   useRawDecoderQuickSwitch,
   useRawDecoderVersion,
 } from "@/lib/rawDecoder";
+import { useShortcutLabel } from "@/lib/shortcuts";
 import type { CropSession } from "@/lib/useCropSession";
 import type { MaskSession } from "@/lib/useMaskSession";
+import type { RemoveSession } from "@/lib/useRemoveSession";
 import type { SelectionTool } from "@/lib/useSelectionTool";
 import { CropPanel } from "./CropTool";
 import { CurveEditor } from "./CurveEditor";
 import { DecoderSegmented } from "./DecoderSegmented";
 import { MaskList } from "./MaskList";
+import { RemoveList } from "./RemoveList";
 import { ShortcutTooltip } from "./ShortcutTooltip";
 import { SliderRow } from "./SliderRow";
 
@@ -69,6 +74,7 @@ type Props = {
   onChange: (edit: Edit) => void;
   crop: CropSession;
   masks: MaskSession;
+  remove: RemoveSession;
   select: SelectionTool;
 };
 
@@ -153,6 +159,7 @@ function Group({
   title,
   summary,
   badge,
+  action,
   onToggle,
   children,
 }: {
@@ -160,6 +167,7 @@ function Group({
   title: string;
   summary?: string | null;
   badge?: ReactNode;
+  action?: ReactNode;
   onToggle?: () => void;
   children: ReactNode;
 }) {
@@ -168,31 +176,71 @@ function Group({
   const aside = badge ?? (!open && summary);
   return (
     <div className="flex flex-col gap-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        data-testid={`edit-group-${id}`}
-        onClick={() => {
-          pref.toggle();
-          onToggle?.();
-        }}
-        className="flex w-full items-center gap-1.5 text-left font-medium text-xs"
-      >
-        <ChevronDown
-          className={cn(
-            "size-3 shrink-0 text-muted-foreground transition-transform",
-            !open && "-rotate-90",
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          data-testid={`edit-group-${id}`}
+          onClick={() => {
+            pref.toggle();
+            onToggle?.();
+          }}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-medium text-xs"
+        >
+          <ChevronDown
+            className={cn(
+              "size-3 shrink-0 text-muted-foreground transition-transform",
+              !open && "-rotate-90",
+            )}
+          />
+          {title}
+          {aside && (
+            <span className="ml-auto overflow-hidden text-ellipsis whitespace-nowrap font-mono text-2xs text-muted-foreground">
+              {aside}
+            </span>
           )}
-        />
-        {title}
-        {aside && (
-          <span className="ml-auto overflow-hidden text-ellipsis whitespace-nowrap font-mono text-2xs text-muted-foreground">
-            {aside}
-          </span>
-        )}
-      </button>
-      {open && <div className="flex flex-col gap-3">{children}</div>}
+        </button>
+        {action}
+      </div>
+      {open && (
+        <div className="flex flex-col gap-3 empty:hidden">{children}</div>
+      )}
     </div>
+  );
+}
+
+const SMALL_KEY = "h-4 min-w-4 px-1 text-2xs";
+
+function AddButton({
+  label,
+  testid,
+  shortcut,
+  pressed,
+  onClick,
+}: {
+  label: string;
+  testid: string;
+  shortcut: string | null;
+  pressed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testid}
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        "relative finger-target -my-0.5 flex h-5 shrink-0 items-center gap-1 rounded-md border px-1",
+        pressed
+          ? "border-primary text-primary"
+          : "border-border text-muted-foreground hover:border-muted-foreground hover:text-foreground",
+      )}
+    >
+      <Plus className="size-3" />
+      {shortcut && <Kbd className={SMALL_KEY}>{shortcut}</Kbd>}
+    </button>
   );
 }
 
@@ -202,6 +250,7 @@ export function EditPanel({
   onChange,
   crop,
   masks,
+  remove,
   select,
 }: Props) {
   const raw = image.isRaw;
@@ -237,6 +286,9 @@ export function EditPanel({
   const denoise = edit.denoise ?? rawDefaults.data?.denoise ?? 0;
   const cropping = crop.draft !== null;
   const canMask = useCanMask();
+  const removeKey = useShortcutLabel("remove.add");
+  const maskKey = useShortcutLabel("mask.add");
+  const cropKey = useShortcutLabel("crop.enter");
 
   return (
     <div className="flex flex-col gap-3">
@@ -244,9 +296,48 @@ export function EditPanel({
         <>
           <div inert={cropping} className={cn(cropping && "opacity-40")}>
             <Group
+              id="remove"
+              title="Remove"
+              badge={image.removals.list.length || null}
+              action={
+                image.removals.readable && (
+                  <AddButton
+                    label="Remove something"
+                    testid="remove-add"
+                    shortcut={removeKey}
+                    pressed={remove.open}
+                    onClick={remove.toggle}
+                  />
+                )
+              }
+              onToggle={remove.close}
+            >
+              <RemoveList
+                image={image}
+                edit={edit}
+                remove={remove}
+                select={select}
+              />
+            </Group>
+          </div>
+          <Separator />
+          <div
+            inert={cropping || remove.busy}
+            className={cn(cropping && "opacity-40")}
+          >
+            <Group
               id="masks"
               title="Masks"
               badge={edit.masks.length || null}
+              action={
+                <AddButton
+                  label="Add a mask"
+                  testid="mask-add"
+                  shortcut={maskKey}
+                  pressed={masks.creating}
+                  onClick={masks.toggleField}
+                />
+              }
               onToggle={() => {
                 masks.cancel();
                 select.arm(null);
@@ -274,25 +365,23 @@ export function EditPanel({
               onCancel={crop.cancel}
             />
           ) : (
-            <Group id="geometry" title="Geometry" summary={summary}>
-              <ShortcutTooltip label="Crop & straighten" action="crop.enter">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  data-testid="enter-crop"
-                  onClick={crop.enter}
-                  className="justify-start text-xs"
-                >
-                  <Crop />
-                  Crop & straighten
-                  {summary && (
-                    <span className="ml-auto min-w-0 truncate font-mono text-2xs text-muted-foreground">
-                      {summary}
-                    </span>
-                  )}
-                </Button>
-              </ShortcutTooltip>
-            </Group>
+            <button
+              type="button"
+              data-testid="enter-crop"
+              onClick={crop.enter}
+              className="relative finger-target flex w-full items-center gap-1.5 text-left font-medium text-xs"
+            >
+              <Crop className="size-3 shrink-0 text-muted-foreground" />
+              <span className="shrink-0">Crop & straighten</span>
+              <span className="ml-auto flex min-w-0 items-center gap-1.5">
+                {summary && (
+                  <span className="truncate font-mono font-normal text-2xs text-muted-foreground">
+                    {summary}
+                  </span>
+                )}
+                {cropKey && <Kbd className={SMALL_KEY}>{cropKey}</Kbd>}
+              </span>
+            </button>
           )}
           <Separator />
         </>
@@ -506,6 +595,7 @@ export function EditSidebar({
   onPasteSettings,
   onClose,
   masks,
+  remove,
   select,
 }: Props & {
   onHold: () => void;
@@ -601,6 +691,7 @@ export function EditSidebar({
             onChange={onChange}
             crop={crop}
             masks={masks}
+            remove={remove}
             select={select}
           />
         ) : (

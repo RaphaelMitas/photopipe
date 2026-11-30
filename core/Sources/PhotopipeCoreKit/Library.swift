@@ -39,6 +39,7 @@ public struct ImageFile: Encodable, Equatable, Sendable {
     public let rating: Int
     public let flag: Int
     public let edit: Edit
+    public let removals: Removals
     public let width: Int
     public let height: Int
     public let score: Double?
@@ -53,7 +54,7 @@ public struct ImageFile: Encodable, Equatable, Sendable {
 
     public init(
         path: String, rel: String, ext: String, size: Int64, mtime: Double,
-        rating: Int = 0, flag: Int = 0, edit: Edit = .identity,
+        rating: Int = 0, flag: Int = 0, edit: Edit = .identity, removals: Removals = .none,
         width: Int = Dimensions.fallback.width, height: Int = Dimensions.fallback.height,
         score: Double? = nil, captured: Double? = nil, exif: Exif = .empty, stack: String? = nil,
         enriched: Bool = false, sidecarMtime: Double = 0
@@ -66,6 +67,7 @@ public struct ImageFile: Encodable, Equatable, Sendable {
         self.rating = rating
         self.flag = flag
         self.edit = edit
+        self.removals = removals
         self.width = width
         self.height = height
         self.score = score
@@ -81,6 +83,8 @@ public struct ImageFile: Encodable, Equatable, Sendable {
             ?? mtime + Double(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: mtime)))
     }
 
+    var longEdge: CGFloat { CGFloat(max(width, height)) }
+
     var sidecarOnly: Bool {
         sidecarOnlyExtensions.contains(ext.lowercased())
     }
@@ -90,7 +94,7 @@ public struct ImageFile: Encodable, Equatable, Sendable {
     }
 
     public func with(
-        rating: Int? = nil, flag: Int? = nil, edit: Edit? = nil,
+        rating: Int? = nil, flag: Int? = nil, edit: Edit? = nil, removals: Removals? = nil,
         dimensions: (width: Int, height: Int)? = nil, enriched: Bool? = nil,
         sidecarMtime: Double? = nil, score: Double? = nil, captured: Double? = nil,
         exif: Exif? = nil, stack: String? = nil
@@ -98,6 +102,7 @@ public struct ImageFile: Encodable, Equatable, Sendable {
         ImageFile(
             path: path, rel: rel, ext: ext, size: size, mtime: mtime,
             rating: rating ?? self.rating, flag: flag ?? self.flag, edit: edit ?? self.edit,
+            removals: removals ?? self.removals,
             width: dimensions?.width ?? self.width, height: dimensions?.height ?? self.height,
             score: score ?? self.score,
             captured: captured ?? self.captured, exif: exif ?? self.exif,

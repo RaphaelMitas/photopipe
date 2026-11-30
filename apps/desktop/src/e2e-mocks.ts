@@ -7,6 +7,9 @@ import {
   editKey,
   type ImageFile,
   identityEdit,
+  type Models,
+  type Removal,
+  removalsKey,
   type Shoot,
 } from "./lib/core";
 import type { RootEntry } from "./lib/roots";
@@ -190,6 +193,35 @@ function projectFields(params: {
 }
 
 const indexing = new URLSearchParams(location.search).get("indexing") === "1";
+
+let fillModelReady = !location.search.includes("nofill");
+let removalCount = 1;
+
+function fillModels(): Models {
+  return {
+    ...noModels(location.search.includes("nomasks") ? 0 : 16),
+    entries: [
+      {
+        id: "lama-1",
+        name: "Big-LaMa",
+        bytes: 205_411_733,
+        licence: "Apache-2.0",
+        state: fillModelReady ? "ready" : "absent",
+      },
+    ],
+  };
+}
+
+function keepRemovals(path: string, replacing: Removal[], list: Removal[]) {
+  const target = allImages().find((entry) => entry.path === path);
+  if (!target) throw `unknown_image: ${path}`;
+  const expected = removalsKey({ list: replacing, readable: true });
+  if (removalsKey(target.removals) !== expected) {
+    throw `stale_removals: ${path} has other removals than expected`;
+  }
+  target.removals = { list, readable: true };
+  return { removals: target.removals };
+}
 
 const allImages = () =>
   [zellImages, miscImages, bigImages, ...storeImages.values()].flat();
@@ -390,7 +422,28 @@ const E2E_HANDLERS: CoreHandlers = {
     png: OPAQUE_PIXEL_PNG,
     point: { x, y, include },
   }),
-  models: () => noModels(location.search.includes("nomasks") ? 0 : 16),
+  models: fillModels,
+  downloadModel: () => {
+    fillModelReady = true;
+    return fillModels();
+  },
+  cancelModelDownload: fillModels,
+  removalDraft: () => ({ png: OPAQUE_PIXEL_PNG }),
+  fillRemovals: ({ path, selections, replacing }) =>
+    keepRemovals(path, replacing, [
+      ...replacing,
+      ...selections.map(() => ({
+        id: `removal-${removalCount++}`,
+        patch: "0".repeat(64),
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+      })),
+    ]),
+  cancelFill: () => ({}),
+  setRemovals: ({ path, removals, replacing }) =>
+    keepRemovals(path, replacing, removals),
   render: ({ path, edit, viewport }) => {
     const unmasked =
       location.search.includes("nomodel") &&

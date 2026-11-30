@@ -22,10 +22,13 @@ enum LaMa {
     static let side = 1024
     static let contextPerHole = 4.0
 
+    static let marginPerHole = 1.25
+
     static func crop(around hole: CGRect, in extent: CGRect) -> CGRect? {
-        let wanted = max(hole.width, hole.height) * contextPerHole
+        let (short, long) = (min(hole.width, hole.height), max(hole.width, hole.height))
         let fits = min(extent.width, extent.height)
-        guard wanted <= fits else { return nil }
+        guard long * marginPerHole <= fits else { return nil }
+        let wanted = max(short * contextPerHole, long * marginPerHole)
         let length = min(max(wanted, Double(side)), fits).rounded(.down)
         let x = min(max(hole.midX - length / 2, extent.minX), extent.maxX - length).rounded(.down)
         let y = min(max(hole.midY - length / 2, extent.minY), extent.maxY - length).rounded(.down)

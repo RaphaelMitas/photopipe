@@ -23,6 +23,7 @@ export function useMaskSession(
   edit: Edit,
   changeEdit: (image: ImageFile, edit: Edit) => void,
   panelOpen: boolean,
+  onOpen: () => void,
 ) {
   const [stored, setStored] = useState<Stored | null>(null);
   const [overlay, setOverlay] = useState(false);
@@ -105,7 +106,10 @@ export function useMaskSession(
     selecting,
     shown: held ?? byId(flash),
     fading: held === null,
-    toggleField: () => patch({ creating: !creating, chip: null }),
+    toggleField: () => {
+      if (!creating) onOpen();
+      patch({ creating: !creating, chip: null });
+    },
     cancel: () => patch({ creating: false, chip: null }),
     hoverChip: (chip: MaskShape | null) => patch({ chip, flash: null }),
     hoverRow: (row: string | null) => patch({ row, flash: null }),
@@ -113,8 +117,10 @@ export function useMaskSession(
       const id = append(shape);
       patch({ target: id, creating: false, chip: null, flash: id });
     },
-    select: (id: string | null) =>
-      patch({ target: id, creating: false, chip: null, flash: id }),
+    select: (id: string | null) => {
+      if (id !== null) onOpen();
+      patch({ target: id, creating: false, chip: null, flash: id });
+    },
     toggleHidden: (mask: Mask) => change(mask.id, { hidden: !mask.hidden }),
     invert: (mask: Mask) => {
       change(mask.id, { inverted: !mask.inverted });

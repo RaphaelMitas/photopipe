@@ -10,6 +10,9 @@ public final class LibraryService: @unchecked Sendable {
         case pathOutsideRoot(String)
         case invalidRating(Int)
         case invalidFlag(Int)
+        case invalidRemovals(String)
+        case unreadableRemovals(String)
+        case staleRemovals(String)
         case invalidProjectName(String)
         case invalidExportName(String)
         case invalidProjectDay(String)
@@ -21,6 +24,9 @@ public final class LibraryService: @unchecked Sendable {
 
     private let lock = NSLock()
     private var snapshot = LibrarySnapshot.empty
+    private var removalsSeen: [String: (mtime: Double, sidecarMtime: Double, removals: Removals)] =
+        [:]
+    private var runningFills: [String: UUID] = [:]
     private var root: String?
     private var rootRequests = 0
     private var generation = 0
@@ -37,20 +43,30 @@ public final class LibraryService: @unchecked Sendable {
     private let printer: Printer
     private let facer: Facer
     private let exporter = Exporter()
-    let modelStore = ModelStore(folder: ModelStore.defaultFolder())
+    let modelStore: ModelStore
     private let rescanQueue = DispatchQueue(label: "photopipe.rescan")
     private let indexQueue = DispatchQueue(label: "photopipe.index", qos: .utility)
     private var pendingRescan: DispatchWorkItem?
     private let enricher = Enricher()
 
-    public init(
+    public convenience init(
         thumbnailer: Thumbnailer = Thumbnailer(cacheDir: Thumbnailer.defaultCacheDir()),
         renderer: Renderer = Renderer(cacheDir: Renderer.defaultCacheDir()),
         scorer: Scorer = Scorer(),
         printer: Printer = Printer()
     ) {
+        self.init(
+            thumbnailer: thumbnailer, renderer: renderer, scorer: scorer, printer: printer,
+            modelStore: ModelStore(folder: ModelStore.defaultFolder()))
+    }
+
+    init(
+        thumbnailer: Thumbnailer, renderer: Renderer, scorer: Scorer = Scorer(),
+        printer: Printer = Printer(), modelStore: ModelStore
+    ) {
         self.thumbnailer = thumbnailer
         self.renderer = renderer
+        self.modelStore = modelStore
         self.scorer = scorer
         self.printer = printer
         facer = Facer(renderer: renderer)
@@ -236,7 +252,7 @@ public final class LibraryService: @unchecked Sendable {
         decoderVersion: Int? = nil
     ) throws -> Renderer.Preview {
         try renderer.preview(
-            file: recordUnderRoot(path: path), edit: edit, maxPixel: maxPixel,
+            file: drawnRecord(path: path), edit: edit, maxPixel: maxPixel,
             viewport: viewport, decoderVersion: decoderVersion)
     }
 
@@ -417,7 +433,7 @@ public final class LibraryService: @unchecked Sendable {
         maxPixel: Int
     ) throws -> String {
         try renderer.maskOverlay(
-            file: recordUnderRoot(path: path), source: source, points: points, inverted: inverted,
+            file: drawnRecord(path: path), source: source, points: points, inverted: inverted,
             edit: edit, maxPixel: maxPixel
         ).path
     }
@@ -427,7 +443,7 @@ public final class LibraryService: @unchecked Sendable {
         include: Bool, maxPixel: Int
     ) throws -> Renderer.MaskPick {
         try renderer.maskAt(
-            file: recordUnderRoot(path: path), edit: edit, points: points, inverted: inverted,
+            file: drawnRecord(path: path), edit: edit, points: points, inverted: inverted,
             at: framedSpot, include: include, maxPixel: maxPixel)
     }
 
@@ -472,6 +488,22 @@ public final class LibraryService: @unchecked Sendable {
         }
         return DecoderSupport(
             raw9: files.count { renderer.supports(file: $0, major: 9) }, rawTotal: files.count)
+    }
+
+    private func drawnRecord(path: String) throws -> ImageFile {
+        let record = try recordUnderRoot(path: path)
+        let sidecarMtime = XMP.sidecarMtime(forImagePath: record.path)
+        if let seen = lock.withLock({ removalsSeen[record.path] }), seen.mtime == record.mtime,
+            seen.sidecarMtime == sidecarMtime
+        {
+            return record.with(removals: seen.removals)
+        }
+        let removals = XMP.read(file: record).removals
+        lock.withLock {
+            if removalsSeen.count > 4096 { removalsSeen.removeAll() }
+            removalsSeen[record.path] = (record.mtime, sidecarMtime, removals)
+        }
+        return record.with(removals: removals)
     }
 
     private func recordUnderRoot(path: String) throws -> ImageFile {
@@ -585,6 +617,90 @@ public final class LibraryService: @unchecked Sendable {
         return EditChange(edit: settled.edit)
     }
 
+    public struct RemovalsChange: Sendable, Encodable {
+        public let removals: Removals
+    }
+
+    public func setRemovals(
+        shoot shootName: String, path: String, removals: [Removal], replacing expected: [Removal]
+    ) throws -> RemovalsChange {
+        guard Removals.isWhole(removals) else {
+            throw ServiceError.invalidRemovals("not a list of removals a photo can hold")
+        }
+        let settled = try write(shoot: shootName, path: path) { image in
+            try XMP.writeRemovals(removals, file: image) { onDisk in
+                guard onDisk.readable else { throw ServiceError.unreadableRemovals(image.path) }
+                guard onDisk.list == expected else { throw ServiceError.staleRemovals(image.path) }
+                let kept = Set(onDisk.list.map(\.patch))
+                let missing = removals.map(\.patch).first { patch in
+                    !kept.contains(patch)
+                        && !FileManager.default.fileExists(
+                            atPath: Removals.patchURL(patch, forImagePath: image.path).path)
+                }
+                if let missing {
+                    throw ServiceError.invalidRemovals("patch \(missing) is not on disk")
+                }
+            }
+        }
+        return RemovalsChange(removals: settled.removals)
+    }
+
+    public func removalDraft(
+        path: String, edit: Edit, selections: [[Mask.Point]], maxPixel: Int
+    ) throws -> Renderer.RemovalDraft {
+        try renderer.removalDraft(
+            file: drawnRecord(path: path), edit: edit, selections: try sane(selections),
+            maxPixel: maxPixel)
+    }
+
+    private func sane(_ selections: [[Mask.Point]]) throws -> [[Mask.Point]] {
+        guard selections.count <= Removals.limit,
+            selections.allSatisfy({ $0.count <= Mask.clickLimit })
+        else { throw ServiceError.invalidRemovals("too many clicks in one go") }
+        return selections
+    }
+
+    public func fillRemovals(
+        shoot shootName: String, path: String, selections: [[Mask.Point]],
+        replacing expected: [Removal]
+    ) throws -> RemovalsChange {
+        let image = try settledImage(shoot: shootName, path: path)
+        let onDisk = XMP.read(file: image).removals
+        guard onDisk.readable else { throw ServiceError.unreadableRemovals(image.path) }
+        guard onDisk.list == expected else { throw ServiceError.staleRemovals(image.path) }
+        let fill = UUID()
+        lock.withLock { runningFills[image.path] = fill }
+        defer { lock.withLock { if runningFills[image.path] == fill { runningFills[image.path] = nil } } }
+        let cancelled = { self.lock.withLock { self.runningFills[image.path] != fill } }
+        let (made, replaced) = try modelStore.lend(ModelEntry.fillHole.id) { model in
+            try renderer.fill(
+                try sane(selections), in: image.with(removals: onDisk), with: model,
+                cancelled: cancelled)
+        }
+        guard !cancelled() else { throw Fill.FillError.cancelled }
+        try FileManager.default.createDirectory(
+            at: Removals.folder(forImagePath: image.path), withIntermediateDirectories: true)
+        for patch in made {
+            let url = Removals.patchURL(patch.removal.patch, forImagePath: image.path)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try patch.file.write(to: url, options: .atomic)
+            }
+        }
+        guard FileManager.default.fileExists(atPath: image.path) else {
+            throw ServiceError.unknownImage(path)
+        }
+        return try setRemovals(
+            shoot: shootName, path: path,
+            removals: expected.filter { old in !replaced.contains { $0.id == old.id } }
+                + made.map(\.removal),
+            replacing: expected)
+    }
+
+    public func cancelFill(shoot shootName: String, path: String) throws {
+        let image = try images(inShoot: shootName, paths: [path])[0]
+        lock.withLock { runningFills[image.path] = nil }
+    }
+
     static func projectFolder(name: String) throws -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard FileActions.isUsableName(trimmed) else { throw ServiceError.invalidProjectName(name) }
@@ -684,7 +800,9 @@ public final class LibraryService: @unchecked Sendable {
                 .map { XMP.sidecarURL(forImagePath: $0.path).path })
         let sidecars = Set(doomed.map { XMP.sidecarURL(forImagePath: $0.path).path })
             .subtracting(stillUsed).filter { FileManager.default.fileExists(atPath: $0) }
-        let targets = doomed.map(\.path) + sidecars.sorted()
+        let patches = doomed.map { Removals.folder(forImagePath: $0.path).path }
+            .filter { FileManager.default.fileExists(atPath: $0) }
+        let targets = doomed.map(\.path) + sidecars.sorted() + patches
         guard !targets.isEmpty else { throw ServiceError.unknownImage(paths.first ?? "") }
 
         let trashed = try FileActions.trash(paths: try pathsUnderRoot(targets))
@@ -813,6 +931,15 @@ extension LibraryService.ServiceError: WireError {
             ResponseError(code: "invalid_rating", message: "rating \(rating) not in 0...5")
         case .invalidFlag(let flag):
             ResponseError(code: "invalid_flag", message: "flag \(flag) not in -1...1")
+        case .invalidRemovals(let reason):
+            ResponseError(code: "invalid_removals", message: reason)
+        case .unreadableRemovals(let path):
+            ResponseError(
+                code: "unreadable_removals",
+                message: "\(path) has removals this version of Photopipe cannot read")
+        case .staleRemovals(let path):
+            ResponseError(
+                code: "stale_removals", message: "\(path) has other removals than expected")
         case .invalidProjectName(let name):
             ResponseError(code: "invalid_project_name", message: "\(name) is not a usable project name")
         case .invalidExportName(let message):

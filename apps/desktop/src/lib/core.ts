@@ -168,6 +168,24 @@ export function editKey(edit: Edit): string {
 
 export type Flag = -1 | 0 | 1;
 
+export type Removal = {
+  id: string;
+  patch: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type Removals = { list: Removal[]; readable: boolean };
+
+export const noRemovals: Removals = { list: [], readable: true };
+
+export const removalsKey = (removals: Removals | undefined) =>
+  (removals?.list ?? [])
+    .map(({ patch, x, y }) => `${patch}@${x},${y}`)
+    .join(";");
+
 export type Exif = {
   shutter?: number;
   aperture?: number;
@@ -185,6 +203,7 @@ export type ImageFile = {
   rating: number;
   flag: Flag;
   edit: Edit;
+  removals: Removals;
   width: number;
   height: number;
   score: number | null;
@@ -196,7 +215,11 @@ export type ImageFile = {
   isRaw: boolean;
 };
 
-type WireImage = Omit<ImageFile, "score" | "captured" | "stack" | "edit"> & {
+type WireImage = Omit<
+  ImageFile,
+  "score" | "captured" | "stack" | "edit" | "removals"
+> & {
+  removals?: Removals;
   score?: number | null;
   captured?: number | null;
   stack?: string | null;
@@ -235,6 +258,7 @@ export function normalizeImage(image: WireImage): ImageFile {
     captured: image.captured ?? null,
     stack: image.stack ?? null,
     edit: normalizeEdit(image.edit),
+    removals: image.removals ?? noRemovals,
   };
 }
 
@@ -332,7 +356,7 @@ export type CoreMethods = {
       viewport?: CropRect;
       decoderVersion?: number;
     };
-    result: CachePath & { unmasked: boolean };
+    result: CachePath & { unmasked: boolean; missingRemovals?: boolean };
   };
   maskOverlay: {
     params: MaskShape & { path: string; edit: Edit; maxPixel: number };
@@ -349,6 +373,39 @@ export type CoreMethods = {
     result: { png: string; point: MaskPoint };
   };
   models: { params: undefined; result: Models };
+  downloadModel: { params: { id: string }; result: Models };
+  cancelModelDownload: { params: { id: string }; result: Models };
+  removalDraft: {
+    params: {
+      path: string;
+      edit: Edit;
+      selections: MaskPoint[][];
+      maxPixel: number;
+    };
+    result: { png: string };
+  };
+  fillRemovals: {
+    params: {
+      shoot: string | null;
+      path: string;
+      selections: MaskPoint[][];
+      replacing: Removal[];
+    };
+    result: { removals: Removals };
+  };
+  cancelFill: {
+    params: { shoot: string | null; path: string };
+    result: Record<string, never>;
+  };
+  setRemovals: {
+    params: {
+      shoot: string | null;
+      path: string;
+      removals: Removal[];
+      replacing: Removal[];
+    };
+    result: { removals: Removals };
+  };
   rawDefaults: {
     params: { path: string; decoderVersion: number };
     result: {

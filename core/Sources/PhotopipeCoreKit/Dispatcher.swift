@@ -116,6 +116,24 @@ public final class Dispatcher: Sendable {
             return try library.setEdit(
                 shoot: request.string("shoot"), path: request.string("path"),
                 edit: required("edit", request.edit()))
+        case "setRemovals":
+            return try library.setRemovals(
+                shoot: request.string("shoot"), path: request.string("path"),
+                removals: required("removals", request.decoded("removals")),
+                replacing: required("replacing", request.decoded("replacing")))
+        case "removalDraft":
+            return try library.removalDraft(
+                path: request.string("path"), edit: request.edit() ?? .identity,
+                selections: required("selections", request.decoded("selections")),
+                maxPixel: request.param("maxPixel")?.intValue ?? 2000)
+        case "fillRemovals":
+            return try library.fillRemovals(
+                shoot: request.string("shoot"), path: request.string("path"),
+                selections: required("selections", request.decoded("selections")),
+                replacing: required("replacing", request.decoded("replacing")))
+        case "cancelFill":
+            try library.cancelFill(shoot: request.string("shoot"), path: request.string("path"))
+            return [String: String]()
         case "rawDefaults":
             let asShot = try library.rawDefaults(
                 path: request.string("path"),
