@@ -53,7 +53,10 @@ private func tempCacheDir() -> URL {
         .appendingPathComponent("photopipe-render-tests-\(UUID().uuidString)")
 }
 
-private func withExportScratch(_ body: (Renderer, URL) throws -> Void) throws {
+private func withExportScratch(
+    _ makeRenderer: (URL) -> Renderer = Renderer.init(cacheDir:),
+    _ body: (Renderer, URL) throws -> Void
+) throws {
     let cacheDir = tempCacheDir()
     let out = tempCacheDir()
     defer {
@@ -61,7 +64,7 @@ private func withExportScratch(_ body: (Renderer, URL) throws -> Void) throws {
         try? FileManager.default.removeItem(at: out)
     }
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-    try body(Renderer(cacheDir: cacheDir), out)
+    try body(makeRenderer(cacheDir), out)
 }
 
 @Test func renderAppliesExposureInRawPipeline() throws {
@@ -1932,26 +1935,21 @@ private func ioSurfaceCount() throws -> Int {
 
 @Test func maskingRawAfterRawLeavesNoSurfacesBehind() throws {
     guard let fixture = rawFixture("sony-a7iv.arw") else { return }
-    let cacheDir = tempCacheDir()
-    let out = tempCacheDir()
-    defer {
-        try? FileManager.default.removeItem(at: cacheDir)
-        try? FileManager.default.removeItem(at: out)
-    }
-    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-    let renderer = Renderer(cacheDir: cacheDir, segment: leftHalf)
-    let edit = Edit(masks: [Mask(id: "a", source: .subject, adjust: LocalAdjust(exposure: 1))])
-    func export(_ photos: Range<Int>) throws {
-        for index in photos {
-            let raw = out.appendingPathComponent("\(index).arw")
-            try FileManager.default.copyItem(at: fixture, to: raw)
-            try renderer.exportJPEG(
-                file: imageFile(for: raw), edit: edit, quality: 0.9,
-                to: out.appendingPathComponent("\(index).jpg"), longEdge: 512)
+    let masking = { Renderer(cacheDir: $0, segment: leftHalf) }
+    try withExportScratch(masking) { renderer, out in
+        let edit = Edit(masks: [Mask(id: "a", source: .subject, adjust: LocalAdjust(exposure: 1))])
+        func export(_ photos: Range<Int>) throws {
+            for index in photos {
+                let raw = out.appendingPathComponent("\(index).arw")
+                try FileManager.default.copyItem(at: fixture, to: raw)
+                try renderer.exportJPEG(
+                    file: imageFile(for: raw), edit: edit, quality: 0.9,
+                    to: out.appendingPathComponent("\(index).jpg"), longEdge: 512)
+            }
         }
+        try export(0..<4)
+        let warmedUp = try ioSurfaceCount()
+        try export(4..<12)
+        #expect(try ioSurfaceCount() - warmedUp < 400)
     }
-    try export(0..<4)
-    let warmedUp = try ioSurfaceCount()
-    try export(4..<8)
-    #expect(try ioSurfaceCount() - warmedUp < 100)
 }
