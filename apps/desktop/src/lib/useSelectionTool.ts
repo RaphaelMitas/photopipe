@@ -4,9 +4,9 @@ import type { MaskPoint } from "./core";
 export type SelectionMode = "add" | "subtract";
 
 export type SelectionOwner = {
-  id: string;
   start: ((point: MaskPoint) => void) | null;
   refines: {
+    id: string;
     points: MaskPoint[];
     inverted: boolean;
     add: (point: MaskPoint) => void;
@@ -18,7 +18,7 @@ export function useSelectionTool(owner: SelectionOwner | null) {
     id: string;
     mode: SelectionMode;
   } | null>(null);
-  const refinable = owner?.refines ? owner.id : null;
+  const refinable = owner?.refines?.id ?? null;
   if (armed && armed.id !== refinable) setArmed(null);
   const mode = armed && armed.id === refinable ? armed.mode : null;
 

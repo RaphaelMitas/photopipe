@@ -39,7 +39,7 @@ export function useSelectionPick(
   const frame = unedited(edit);
   const owner = tool.owner;
   const refines = owner?.refines;
-  const scene = `${image?.path}|${editKey(frame)}|${owner?.id}|${!!owner?.start}|${refines?.inverted}|${refines && pointsKey(refines.points)}|${tool.mode}`;
+  const scene = `${image?.path}|${editKey(frame)}|${!!owner?.start}|${refines?.id}|${refines?.inverted}|${refines && pointsKey(refines.points)}|${tool.mode}`;
   const clickLimit = useMaskClickLimit();
   const [answer, setAnswer] = useState<{ scene: string; png: string } | null>(
     null,

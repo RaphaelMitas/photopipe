@@ -72,7 +72,6 @@ export function useMaskSession(
   const selecting: SelectionOwner | null =
     creating || refined
       ? {
-          id: target?.id ?? "",
           start: creating
             ? (point) => {
                 const id = append({
@@ -84,6 +83,7 @@ export function useMaskSession(
               }
             : null,
           refines: refined && {
+            id: refined.id,
             points: refined.points,
             inverted: refined.inverted,
             add: (point) => {
