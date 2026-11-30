@@ -34,7 +34,7 @@ import {
   tintRange,
 } from "./editSliders";
 import { historyLabel, historyState, stepHistory } from "./history";
-import { type Context, isActionId } from "./keymap";
+import { type ActionId, type Context, isActionId } from "./keymap";
 import { isModalOpen } from "./modal";
 import type { BatchResult } from "./queries";
 import { activeContext, availableActions, runAction } from "./shortcuts";
@@ -151,6 +151,11 @@ function whenIdle(view: AgentView) {
 }
 
 const GUARDED = new Set(["show", "edit", "undo", "ui_action", "trash"]);
+
+const HUMAN_ONLY: ReadonlySet<ActionId> = new Set(["crop.enter"]);
+
+const agentActions = () =>
+  availableActions().filter(({ id }) => !HUMAN_ONLY.has(id));
 
 function settled(photos: ImageFile[]) {
   if (photos.some((photo) => !photo.enriched)) {
@@ -282,7 +287,7 @@ function viewOf(view: AgentView) {
         undone: index >= cursor,
       }))
       .slice(-10),
-    actions: availableActions(),
+    actions: agentActions(),
   };
 }
 
@@ -418,13 +423,18 @@ export function useAgentTools(enabled: boolean, view: AgentView) {
         case "ui_action": {
           const { action } = call.args;
           if (!isActionId(action)) throw new Error(`No action ${action}.`);
+          if (HUMAN_ONLY.has(action)) {
+            throw new Error(
+              `${action} is for the user. Crop with edit's crop and crop_angle instead.`,
+            );
+          }
           if (isModalOpen()) {
             throw new Error(
               "A dialog is open in Photopipe; ask the user to close it.",
             );
           }
           if (!runAction(action)) {
-            const here = availableActions().map((known) => known.id);
+            const here = agentActions().map((known) => known.id);
             throw new Error(
               `${action} does nothing in the ${activeContext()} view. These work here: ${here.join(", ")}.`,
             );

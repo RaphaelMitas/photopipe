@@ -372,6 +372,11 @@ test("a library that is still indexing says so and holds edits back", async ({
   await expect(page.getByTestId("loupe")).toBeVisible();
   await expect(page.getByTestId("edit-not-indexed")).toBeVisible();
   await expect(page.getByTestId("exposure")).toHaveCount(0);
+  await page.keyboard.press("c");
+  await expect(
+    page.getByText("Still reading this photo's existing edits"),
+  ).toBeVisible();
+  await expect(page.getByTestId("crop-angle-hud")).toHaveCount(0);
 });
 
 async function expectToolbarClearOfDrawer(

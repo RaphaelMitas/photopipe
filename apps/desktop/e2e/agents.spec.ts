@@ -86,4 +86,8 @@ test("an agent opens a photo in the loupe and reads the view back", async ({
   expect(await ask(page, "ui_action", { action: "crop.apply" })).toMatchObject({
     ok: false,
   });
+  expect(await ask(page, "ui_action", { action: "crop.enter" })).toMatchObject({
+    ok: false,
+  });
+  await expect(page.getByTestId("crop-angle-hud")).toHaveCount(0);
 });

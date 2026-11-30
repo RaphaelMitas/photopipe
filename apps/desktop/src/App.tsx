@@ -668,6 +668,7 @@ export default function App() {
     "editPanel.toggle": editPanelPref.toggle,
     "crop.enter": () => {
       if (!loupePhoto) return false;
+      if (!readable(loupePhoto)) return;
       editPanelPref.set(true);
       masks.select(null);
       crop.enter();
