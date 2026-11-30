@@ -78,6 +78,7 @@ func aListThisBuildCannotHoldIsUnreadableNotEmptyOrTrimmed(json: String) {
 @Test(arguments: [
     sidecar("", children: "<photopipe:Removals/>"),
     sidecar("", children: "</oops>") + sidecar(#"photopipe:Removals="[]" photopipe:Reader="1""#),
+    sidecar(#"photopipe:Reader="1""#, children: "<photopipe:Removals/>"),
 ])
 func removalsTheParserNamedButCouldNotReadAreUnreadable(packet: String) {
     #expect(XMP.parse(Data(packet.utf8), isRaw: true).removals == .unreadable)
@@ -93,7 +94,7 @@ func removalsTheParserNamedButCouldNotReadAreUnreadable(packet: String) {
     let viaExifTool = try fakeRaw("exiftool/DSC00001.ARW", in: dir)
     try FileManager.default.copyItem(
         at: fixture, to: XMP.sidecarURL(forImagePath: viaExifTool.path))
-    try XMP.writeRemovals(list, file: try image(viaExifTool))
+    try XMP.writeRemovals(list, file: try image(viaExifTool)) { _ in }
     try XMP.writeEdit(Edit(exposure: 1), file: try image(viaExifTool))
     try XMP.writeRating(4, file: try image(viaExifTool))
 
@@ -110,7 +111,7 @@ func removalsTheParserNamedButCouldNotReadAreUnreadable(packet: String) {
         #expect(try exiftoolTag("-XMP-photopipe:Reader", of: written) == "1")
     }
 
-    try XMP.writeRemovals([], file: try image(viaExifTool))
+    try XMP.writeRemovals([], file: try image(viaExifTool)) { _ in }
     try XMP.writeText(XMP.removalTags([]), clearing: true, file: try image(viaText))
     for raw in [viaExifTool, viaText] {
         let written = XMP.sidecarURL(forImagePath: raw.path)
@@ -126,7 +127,7 @@ func removalsTheParserNamedButCouldNotReadAreUnreadable(packet: String) {
     defer { try? FileManager.default.removeItem(at: dir) }
     let jpg = try grayJPEG("DSC00002.JPG", in: dir)
 
-    try XMP.writeRemovals([removal("only")], file: try image(jpg))
+    try XMP.writeRemovals([removal("only")], file: try image(jpg)) { _ in }
 
     #expect(XMP.read(file: try image(jpg)).removals.list == [removal("only")])
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["DSC00002.JPG"])
@@ -152,6 +153,19 @@ func removalsTheParserNamedButCouldNotReadAreUnreadable(packet: String) {
     #expect(started.contains(patchA))
     let read = XMP.read(file: try image(jpg))
     #expect(read.rating == 3 && read.removals == .unreadable)
+}
+
+@Test func removalsInAJPEGThatAreNotAPlainValueAreUnreadable() throws {
+    guard requireExifTool() else { return }
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let jpg = try grayJPEG("DSC00012.JPG", in: dir)
+    try embed(
+        #"photopipe:Reader="1""#,
+        children: "<photopipe:Removals><rdf:Seq><rdf:li>[]</rdf:li></rdf:Seq></photopipe:Removals>",
+        in: jpg)
+
+    #expect(XMP.read(file: try image(jpg)).removals == .unreadable)
 }
 
 @Test func aSidecarIsNotStartedWhenAPhotopipeTagCannotBeCarriedIntoIt() throws {

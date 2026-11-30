@@ -166,13 +166,12 @@ public enum XMP {
             isRaw: isRaw,
             rotation: rotation(fromXMP: orientation(in: properties), base: baseOrientation),
             masks: properties.value(.photopipe, "Masks"))
+        let bytes = Data(packet)
         let json = properties.value(.photopipe, "Removals")
         let reader = properties.value(.photopipe, "Reader")
-        let namedButNotRead =
-            json == nil && reader == nil
-            && ["photopipe:Removals", "photopipe:Reader"].contains {
-                Data(packet).range(of: Data($0.utf8)) != nil
-            }
+        let namedButNotRead = [("photopipe:Removals", json), ("photopipe:Reader", reader)].contains {
+            name, value in value == nil && bytes.range(of: Data(name.utf8)) != nil
+        }
         return (
             validRating(properties.value(.xmp, "Rating")), validFlag(properties.value(.xmpDM, "pick")), edit,
             namedButNotRead ? .unreadable : Removals(json: json, reader: reader)
@@ -288,6 +287,10 @@ public enum XMP {
         }
     }
 
+    private static func plainValue(of tag: CGImageMetadataTag) -> String? {
+        CGImageMetadataTagGetType(tag) == .string ? CGImageMetadataTagCopyValue(tag) as? String : nil
+    }
+
     private static func embeddedString(_ name: String, in metadata: CGImageMetadata?) -> String? {
         metadata.flatMap {
             CGImageMetadataCopyStringValueWithPath($0, nil, "photopipe:\(name)" as CFString)
@@ -333,11 +336,14 @@ public enum XMP {
                 fromXMP: embeddedXMPOrientation(at: url),
                 base: baseOrientation(at: url) ?? 1),
             masks: embeddedString("Masks", in: metadata))
+        let own = ["Removals", "Reader"].map { name in
+            CGImageMetadataCopyTagWithPath(metadata, nil, "photopipe:\(name)" as CFString)
+        }
+        let values = own.map { $0.flatMap(plainValue) }
+        let namedButNotRead = zip(own, values).contains { tag, value in tag != nil && value == nil }
         return (
             rating, pick, edit,
-            Removals(
-                json: embeddedString("Removals", in: metadata),
-                reader: embeddedString("Reader", in: metadata))
+            namedButNotRead ? .unreadable : Removals(json: values[0], reader: values[1])
         )
     }
 
@@ -450,7 +456,7 @@ public enum XMP {
     }
 
     public static func writeRemovals(
-        _ list: [Removal], file: ImageFile, replacing allowed: (Removals) throws -> Void = { _ in }
+        _ list: [Removal], file: ImageFile, ifOnDisk allowed: (Removals) throws -> Void
     ) throws {
         try writeLock.withLock {
             try allowed(read(file: file).removals)
@@ -630,19 +636,19 @@ public enum XMP {
 
     private static func ownTags(in metadata: CGImageMetadata?) throws -> [TagWrite] {
         guard let metadata else { return [] }
-        var found: [(name: String, plain: Bool)] = []
+        var found: [(name: String, value: String?)] = []
         CGImageMetadataEnumerateTagsUsingBlock(metadata, nil, nil) { _, tag in
             if CGImageMetadataTagCopyNamespace(tag) as String? == TagWrite.Namespace.photopipe.uri,
                 let name = CGImageMetadataTagCopyName(tag) as String?, name != "Masks"
             {
-                found.append((name, CGImageMetadataTagGetType(tag) == .string))
+                found.append((name, plainValue(of: tag)))
             }
             return true
         }
-        return try found.sorted { $0.name < $1.name }.map { name, plain in
-            guard plain, name.wholeMatch(of: /[A-Za-z][A-Za-z0-9]*/) != nil,
-                let value = embeddedString(name, in: metadata)
-            else { throw XMPError.uncarriedTag(name) }
+        return try found.sorted { $0.name < $1.name }.map { name, value in
+            guard let value, name.wholeMatch(of: /[A-Za-z][A-Za-z0-9]*/) != nil else {
+                throw XMPError.uncarriedTag(name)
+            }
             return TagWrite(.photopipe, name, .scalar(value))
         }
     }
