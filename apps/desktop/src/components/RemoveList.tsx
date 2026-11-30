@@ -7,8 +7,10 @@ import { useFillModel, useRemovalDraft } from "@/lib/queries";
 import { useShortcutLabel } from "@/lib/shortcuts";
 import { type RemoveSession, reason } from "@/lib/useRemoveSession";
 import type { SelectionTool } from "@/lib/useSelectionTool";
-import { Action, AddButton, FieldHint } from "./MaskList";
+import { Action } from "./Action";
 import { SelectionField } from "./SelectionField";
+
+const SMALL_KEY = "h-4 min-w-4 px-1 text-2xs";
 
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
 
@@ -20,7 +22,6 @@ type Props = {
 };
 
 export function RemoveList({ image, edit, remove, select }: Props) {
-  const addKey = useShortcutLabel("remove.add");
   const applyKey = useShortcutLabel("remove.apply");
   const fill = useFillModel();
   const draft = useRemovalDraft(image, edit, remove.draft);
@@ -36,6 +37,8 @@ export function RemoveList({ image, edit, remove, select }: Props) {
       </p>
     );
   }
+  const marked = remove.draft.length;
+  if (image.removals.list.length === 0 && !remove.open) return null;
   return (
     <div className="flex flex-col gap-0.5">
       {image.removals.list.map((removal, index) => (
@@ -55,24 +58,44 @@ export function RemoveList({ image, edit, remove, select }: Props) {
           </Action>
         </div>
       ))}
-      {!remove.open ? (
-        <AddButton
-          testid="remove-add"
-          shortcut={addKey}
-          onClick={remove.toggle}
-        >
-          Remove
-        </AddButton>
-      ) : remove.ready ? (
+      {remove.open && !remove.ready && <FillModelCard fill={fill} />}
+      {remove.open && remove.ready && (
         <div data-testid="remove-field" className="mt-1 flex flex-col gap-1.5">
-          <SelectionField tool={select} />
-          <FieldHint onCancel={remove.filling ? remove.cancel : remove.close}>
-            {remove.filling
-              ? "Filling…"
-              : remove.draft.length === 0
-                ? "Click what to remove"
-                : "Click more, or remove what is marked"}
-          </FieldHint>
+          <div className="flex items-center gap-1.5 text-2xs text-muted-foreground">
+            {remove.filling ? (
+              "Filling…"
+            ) : marked === 0 ? (
+              "Click what to remove"
+            ) : (
+              <>
+                <SelectionField tool={select} />
+                {marked} marked
+              </>
+            )}
+            {remove.filling ? (
+              <Button
+                size="xs"
+                variant="outline"
+                data-testid="remove-cancel"
+                onClick={remove.cancel}
+                className="ml-auto"
+              >
+                Cancel
+                <Kbd className={SMALL_KEY}>esc</Kbd>
+              </Button>
+            ) : (
+              <Button
+                size="xs"
+                data-testid="remove-apply"
+                disabled={remove.busy || marked === 0 || !!draft.error}
+                onClick={remove.fill}
+                className="ml-auto"
+              >
+                Remove
+                {applyKey && <Kbd className={SMALL_KEY}>{applyKey}</Kbd>}
+              </Button>
+            )}
+          </div>
           {refusal && (
             <p
               data-testid="remove-refusal"
@@ -81,19 +104,7 @@ export function RemoveList({ image, edit, remove, select }: Props) {
               {refusal}
             </p>
           )}
-          <Button
-            size="sm"
-            data-testid="remove-apply"
-            disabled={remove.busy || remove.draft.length === 0 || !!draft.error}
-            onClick={remove.fill}
-            className="text-xs"
-          >
-            Remove
-            {applyKey && <Kbd className="ml-auto">{applyKey}</Kbd>}
-          </Button>
         </div>
-      ) : (
-        <FillModelCard fill={fill} />
       )}
     </div>
   );

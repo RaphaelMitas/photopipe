@@ -487,10 +487,20 @@ export default function App() {
     loupeEdit,
     changeEdit,
     editOpen,
-    () => remove.close(),
+    () => {
+      editGroupPref("masks").set(true);
+      remove.close();
+    },
   );
-  const remove = useRemoveSession(loupePhoto, writes, fillReady, editOpen, () =>
-    masks.select(null),
+  const remove = useRemoveSession(
+    loupePhoto,
+    writes,
+    fillReady,
+    editOpen,
+    () => {
+      editGroupPref("remove").set(true);
+      masks.select(null);
+    },
   );
   const select = useSelectionTool(remove.selecting ?? masks.selecting);
   const canMask = useCanMask();
@@ -693,13 +703,11 @@ export default function App() {
     "remove.add": () => {
       if (!canMask || !loupePhoto) return false;
       editPanelPref.set(true);
-      editGroupPref("remove").set(true);
       remove.toggle();
     },
     "mask.add": () => {
       if (!canMask) return false;
       editPanelPref.set(true);
-      editGroupPref("masks").set(true);
       masks.toggleField();
     },
     "stacks.toggle": stacksPref.toggle,

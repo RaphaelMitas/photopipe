@@ -1,8 +1,7 @@
-import { Button } from "@photopipe/ui/components/button";
 import { Kbd } from "@photopipe/ui/components/kbd";
 import { cn } from "@photopipe/ui/lib/utils";
-import { Contrast, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Contrast, Eye, EyeOff, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
 import {
   type Edit,
   fileSrc,
@@ -12,11 +11,10 @@ import {
   maskName,
 } from "@/lib/core";
 import { useMaskOverlay } from "@/lib/queries";
-import { useShortcutLabel } from "@/lib/shortcuts";
 import type { MaskSession } from "@/lib/useMaskSession";
 import type { SelectionTool } from "@/lib/useSelectionTool";
+import { Action } from "./Action";
 import { SelectionField } from "./SelectionField";
-import { ShortcutTooltip } from "./ShortcutTooltip";
 
 const CHIPS: MaskShape[] = [
   { source: "subject", inverted: false, points: [] },
@@ -29,15 +27,15 @@ const reveal = (field: HTMLElement | null) =>
 
 const THUMB = "size-6 shrink-0 overflow-hidden rounded-xs border border-border";
 
-type Props = { image: ImageFile; edit: Edit; masks: MaskSession };
+type Props = {
+  image: ImageFile;
+  edit: Edit;
+  masks: MaskSession;
+  select: SelectionTool;
+};
 
-export function MaskList({
-  image,
-  edit,
-  masks,
-  select,
-}: Props & { select: SelectionTool }) {
-  const addKey = useShortcutLabel("mask.add");
+export function MaskList({ image, edit, masks, select }: Props) {
+  if (edit.masks.length === 0 && !masks.creating) return null;
   return (
     <div className="flex flex-col gap-0.5">
       {edit.masks.length > 0 && (
@@ -50,14 +48,18 @@ export function MaskList({
             name="Photo"
           />
           {edit.masks.map((mask) => (
-            <Fragment key={mask.id}>
-              <MaskRow image={image} edit={edit} mask={mask} masks={masks} />
-              {masks.target?.id === mask.id && <SelectionField tool={select} />}
-            </Fragment>
+            <MaskRow
+              key={mask.id}
+              image={image}
+              edit={edit}
+              mask={mask}
+              masks={masks}
+              select={select}
+            />
           ))}
         </>
       )}
-      {masks.creating ? (
+      {masks.creating && (
         <div
           ref={reveal}
           data-testid="mask-field"
@@ -79,23 +81,15 @@ export function MaskList({
             ))}
           </div>
           <FieldHint onCancel={masks.cancel}>
-            {select.mode ? "Pick one" : "Pick one, or click the photo"}
+            {select.mode ? "Pick one" : "or click the photo"}
           </FieldHint>
         </div>
-      ) : (
-        <AddButton
-          testid="mask-add"
-          shortcut={addKey}
-          onClick={masks.toggleField}
-        >
-          Mask
-        </AddButton>
       )}
     </div>
   );
 }
 
-export function FieldHint({
+function FieldHint({
   onCancel,
   children,
 }: {
@@ -117,31 +111,6 @@ export function FieldHint({
   );
 }
 
-export function AddButton({
-  testid,
-  shortcut,
-  onClick,
-  children,
-}: {
-  testid: string;
-  shortcut: string | null;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      data-testid={testid}
-      onClick={onClick}
-      className="mt-1 flex w-full items-center gap-1.5 rounded-md border border-border border-dashed px-2 py-1 pointer-coarse:py-2 text-muted-foreground text-xs hover:border-muted-foreground hover:text-foreground"
-    >
-      <Plus className="size-3" />
-      {children}
-      {shortcut && <Kbd className="ml-auto">{shortcut}</Kbd>}
-    </button>
-  );
-}
-
 function Row({
   testid,
   selected,
@@ -150,6 +119,7 @@ function Row({
   onHover,
   thumb,
   name,
+  refine,
   children,
 }: {
   testid: string;
@@ -159,6 +129,7 @@ function Row({
   onHover?: (over: boolean) => void;
   thumb: ReactNode;
   name: string;
+  refine?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -168,7 +139,7 @@ function Row({
       onPointerEnter={onHover && (() => onHover(true))}
       onPointerLeave={onHover && (() => onHover(false))}
       className={cn(
-        "group flex items-center rounded-md border-transparent border-l-2 pr-1 text-xs hover:bg-foreground/5",
+        "group flex pointer-coarse:flex-wrap items-center rounded-md border-transparent border-l-2 pr-1 text-xs hover:bg-foreground/5",
         selected && "border-primary bg-muted hover:bg-muted",
       )}
     >
@@ -184,6 +155,7 @@ function Row({
         {thumb}
         <span className="truncate">{name}</span>
       </button>
+      {refine}
       {children && (
         <span
           className={cn(
@@ -198,13 +170,14 @@ function Row({
   );
 }
 
-function MaskRow({ image, edit, mask, masks }: Props & { mask: Mask }) {
+function MaskRow({ image, edit, mask, masks, select }: Props & { mask: Mask }) {
   const matte = useMaskOverlay(image, mask, edit).data;
   const name = maskName(mask);
+  const selected = masks.target?.id === mask.id;
   return (
     <Row
       testid={`mask-row-${mask.id}`}
-      selected={masks.target?.id === mask.id}
+      selected={selected}
       dimmed={mask.hidden}
       onSelect={() => masks.select(mask.id)}
       onHover={(over) => masks.hoverRow(over ? mask.id : null)}
@@ -219,6 +192,14 @@ function MaskRow({ image, edit, mask, masks }: Props & { mask: Mask }) {
         </span>
       }
       name={name}
+      refine={
+        selected && (
+          <SelectionField
+            tool={select}
+            className="mr-1 pointer-coarse:order-last pointer-coarse:basis-full pointer-coarse:pb-1 pointer-coarse:pl-9"
+          />
+        )
+      }
     >
       <Action
         label={mask.hidden ? `Show ${name}` : `Hide ${name}`}
@@ -243,41 +224,5 @@ function MaskRow({ image, edit, mask, masks }: Props & { mask: Mask }) {
         <Trash2 />
       </Action>
     </Row>
-  );
-}
-
-export function Action({
-  label,
-  testid,
-  active,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  testid: string;
-  active?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <ShortcutTooltip label={label}>
-      <Button
-        variant="ghost"
-        size="icon"
-        data-testid={testid}
-        aria-label={label}
-        aria-pressed={active}
-        disabled={disabled}
-        onClick={onClick}
-        className={cn(
-          "size-5 pointer-coarse:size-9 text-muted-foreground [&_svg]:size-3 pointer-coarse:[&_svg]:size-4",
-          active && "text-primary",
-        )}
-      >
-        {children}
-      </Button>
-    </ShortcutTooltip>
   );
 }
