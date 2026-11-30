@@ -25,7 +25,7 @@ public final class Renderer: @unchecked Sendable {
     }
 
     private let cache: CacheFolder
-    private let masker: Masker
+    let masker: Masker
     private let shelf = PatchShelf()
     private let maskModelArrives: @Sendable () -> Bool
     private let context = CIContext(options: [.cacheIntermediates: true])
@@ -57,6 +57,7 @@ public final class Renderer: @unchecked Sendable {
     private var supportsByCamera: [String: Bool] = [:]
     private var supportsByPath: [String: (supported: Bool, mtime: Double)] = [:]
     private var pixelStampsByPath: [String: (mtime: Double, size: Int64, stamp: String)] = [:]
+    private var uprightSizes: [String: (mtime: Double, size: CGSize)] = [:]
     private let filterCapacity = 6
 
     public convenience init(cacheDir: URL) {
@@ -98,7 +99,7 @@ public final class Renderer: @unchecked Sendable {
         }
     }
 
-    private func pixelStamp(of file: ImageFile) -> String {
+    func pixelStamp(of file: ImageFile) -> String {
         lock.withLock { carriedStamp(of: file) }
     }
 
@@ -125,7 +126,7 @@ public final class Renderer: @unchecked Sendable {
             missingRemovals: !patches(of: file).complete)
     }
 
-    private func patches(of file: ImageFile) -> (drawn: [DrawnPatch], complete: Bool, key: String) {
+    func patches(of file: ImageFile) -> (drawn: [DrawnPatch], complete: Bool, key: String) {
         let drawn = file.removals.list.compactMap { removal in
             shelf.patch(for: removal, besidePhotoAt: file.path).map {
                 DrawnPatch(removal: removal, patch: $0)
@@ -267,7 +268,7 @@ public final class Renderer: @unchecked Sendable {
             point: point)
     }
 
-    private func overlayPNG(of matte: CIImage, framing: Edit, maxPixel: Int) throws -> Data {
+    func overlayPNG(of matte: CIImage, framing: Edit, maxPixel: Int) throws -> Data {
         guard maxPixel > 0 else { throw RenderError.encodeFailed }
         let coverage = CIImage(color: .white).cropped(to: matte.extent)
             .applyingFilter("CIBlendWithRedMask", parameters: [kCIInputMaskImageKey: matte])
@@ -280,7 +281,7 @@ public final class Renderer: @unchecked Sendable {
         return png
     }
 
-    private func neutral(for file: ImageFile) throws -> CIImage {
+    func neutral(for file: ImageFile) throws -> CIImage {
         try sourceImage(
             for: file, raw: file.isRaw ? makeFilter(for: file) : nil, edit: .identity,
             maxPixel: Masker.inputLongEdge, patches: [])
@@ -298,11 +299,24 @@ public final class Renderer: @unchecked Sendable {
     }
 
     private func fullLongEdge(of file: ImageFile) throws -> CGFloat {
-        guard !file.enriched, !file.removals.list.isEmpty else { return file.longEdge }
-        return try linearStage(of: file, drawing: []).longEdge
+        guard !file.removals.list.isEmpty else { return file.longEdge }
+        let size = try uprightSize(of: file)
+        return max(size.width, size.height)
     }
 
-    private static func without(
+    func uprightSize(of file: ImageFile) throws -> CGSize {
+        if let known = lock.withLock({ uprightSizes[file.path] }), known.mtime == file.mtime {
+            return known.size
+        }
+        let size = try linearStage(of: file, drawing: []).extent.size
+        lock.withLock {
+            if uprightSizes.count > 4096 { uprightSizes.removeAll() }
+            uprightSizes[file.path] = (file.mtime, size)
+        }
+        return size
+    }
+
+    static func without(
         _ patches: [DrawnPatch], in matte: CIImage, fullLongEdge: CGFloat
     ) -> CIImage {
         guard !patches.isEmpty else { return matte }
