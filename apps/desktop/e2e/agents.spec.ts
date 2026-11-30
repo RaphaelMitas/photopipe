@@ -79,15 +79,17 @@ test("an agent opens a photo in the loupe and reads the view back", async ({
   expect(await ask(page, "ui_action", { action: "exposure.up" })).toMatchObject(
     { ok: true, value: { history: [{ undone: false }] } },
   );
-  expect(await ask(page, "ui_action", { action: "photo.next" })).toMatchObject({
-    ok: true,
-    value: { mode: "loupe" },
-  });
+  const next = await ask(page, "ui_action", { action: "photo.next" });
+  expect(next).toMatchObject({ ok: true, value: { mode: "loupe" } });
+  expect(next.value.actions).not.toContainEqual(
+    expect.objectContaining({ id: "crop.enter" }),
+  );
   expect(await ask(page, "ui_action", { action: "crop.apply" })).toMatchObject({
     ok: false,
   });
   expect(await ask(page, "ui_action", { action: "crop.enter" })).toMatchObject({
     ok: false,
+    value: expect.stringContaining("for the user"),
   });
   await expect(page.getByTestId("crop-angle-hud")).toHaveCount(0);
 });

@@ -34,7 +34,7 @@ import {
   tintRange,
 } from "./editSliders";
 import { historyLabel, historyState, stepHistory } from "./history";
-import { type ActionId, type Context, isActionId } from "./keymap";
+import { ACTIONS, type Context, isActionId } from "./keymap";
 import { isModalOpen } from "./modal";
 import type { BatchResult } from "./queries";
 import { activeContext, availableActions, runAction } from "./shortcuts";
@@ -151,11 +151,6 @@ function whenIdle(view: AgentView) {
 }
 
 const GUARDED = new Set(["show", "edit", "undo", "ui_action", "trash"]);
-
-const HUMAN_ONLY: ReadonlySet<ActionId> = new Set(["crop.enter"]);
-
-const agentActions = () =>
-  availableActions().filter(({ id }) => !HUMAN_ONLY.has(id));
 
 function settled(photos: ImageFile[]) {
   if (photos.some((photo) => !photo.enriched)) {
@@ -287,7 +282,7 @@ function viewOf(view: AgentView) {
         undone: index >= cursor,
       }))
       .slice(-10),
-    actions: agentActions(),
+    actions: availableActions(),
   };
 }
 
@@ -423,7 +418,7 @@ export function useAgentTools(enabled: boolean, view: AgentView) {
         case "ui_action": {
           const { action } = call.args;
           if (!isActionId(action)) throw new Error(`No action ${action}.`);
-          if (HUMAN_ONLY.has(action)) {
+          if (ACTIONS[action].humanOnly) {
             throw new Error(
               `${action} is for the user. Crop with edit's crop and crop_angle instead.`,
             );
@@ -434,7 +429,7 @@ export function useAgentTools(enabled: boolean, view: AgentView) {
             );
           }
           if (!runAction(action)) {
-            const here = agentActions().map((known) => known.id);
+            const here = availableActions().map((known) => known.id);
             throw new Error(
               `${action} does nothing in the ${activeContext()} view. These work here: ${here.join(", ")}.`,
             );

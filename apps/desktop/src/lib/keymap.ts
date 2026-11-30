@@ -15,6 +15,7 @@ export type ActionDef = {
   keys: readonly string[];
   repeat?: boolean;
   fixed?: boolean;
+  humanOnly?: boolean;
 };
 
 const PHOTOS = ["browser", "loupe"] as const;
@@ -148,6 +149,7 @@ const DEFINITIONS = {
     group: "Loupe",
     contexts: ["loupe"],
     keys: ["c"],
+    humanOnly: true,
   },
   "mask.add": {
     label: "Add a mask",
