@@ -63,3 +63,29 @@ test("C crops from the loupe with the panel hidden or a mask picked", async ({
   await page.keyboard.press("c");
   await expect(page.getByTestId("crop-panel")).toBeVisible();
 });
+
+test("C waits until a held slider is let go, so a mask's drag never lands on the photo", async ({
+  page,
+}) => {
+  await openZell(page);
+  await page.getByTestId("thumb").first().click();
+  await page.keyboard.press("m");
+  await page.getByTestId("mask-chip-subject").click();
+  const exposure = page.getByTestId("exposure").getByRole("slider");
+  const box = await exposure.boundingBox();
+  if (!box) throw new Error("The exposure slider has no box");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y, { steps: 5 });
+  await page.keyboard.press("c");
+  await page.mouse.move(x + 80, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId("crop-panel")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Photo", exact: true }).click();
+  await expect(exposure).toHaveAttribute("aria-valuenow", "0");
+  await page.keyboard.press("c");
+  await expect(page.getByTestId("crop-panel")).toBeVisible();
+});
