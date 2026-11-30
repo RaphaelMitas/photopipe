@@ -131,6 +131,8 @@ import Synchronization
                 NAMESPACE => { 'photopipe' => '\(XMP.TagWrite.Namespace.photopipe.uri)' },
                 WRITABLE => 'string',
                 Masks => { },
+                AsShotTemperature => { },
+                AsShotTint => { },
             );
             %Image::ExifTool::UserDefined = (
                 'Image::ExifTool::XMP::Main' => {

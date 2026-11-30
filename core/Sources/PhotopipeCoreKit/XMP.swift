@@ -63,6 +63,7 @@ public enum XMP {
     private struct Tags {
         let text: (String) -> String?
         let curve: (String) -> [CurvePoint]
+        let own: (String) -> String?
 
         func scalar(_ name: String) -> Double? { sane(text(name).flatMap(Double.init)) }
         var hasCrop: Bool? { text("HasCrop").map { $0.lowercased() == "true" } }
@@ -112,8 +113,13 @@ public enum XMP {
         return (read, unread)
     }
 
-    private static func edit(from tags: Tags, isRaw: Bool, rotation: Int, masks: String?) -> Edit {
+    private static func edit(from tags: Tags, isRaw: Bool, rotation: Int) -> Edit {
         let isAsShot = isRaw && tags.text("WhiteBalance") == "As Shot"
+        func balance(_ name: String) -> Double? {
+            guard isRaw else { return tags.scalar("Incremental\(name)") }
+            let value = tags.scalar(name)
+            return isAsShot || value == tags.own("AsShot\(name)").flatMap(Double.init) ? nil : value
+        }
         let denoise = isRaw ? tags.scalar("LuminanceSmoothing") : nil
         let isCameraRawDefault = denoise == 0 && tags.text("Version") != nil
         func curve(_ tag: String) -> [CurvePoint] {
@@ -129,9 +135,8 @@ public enum XMP {
             texture: tags.scalar("Texture") ?? 0,
             clarity: tags.scalar("Clarity2012") ?? 0,
             dehaze: tags.scalar("Dehaze") ?? 0,
-            temperature: isAsShot
-                ? nil : tags.scalar(isRaw ? "Temperature" : "IncrementalTemperature"),
-            tint: isAsShot ? nil : tags.scalar(isRaw ? "Tint" : "IncrementalTint"),
+            temperature: balance("Temperature"),
+            tint: balance("Tint"),
             denoise: isCameraRawDefault ? nil : denoise,
             vibrance: tags.scalar("Vibrance") ?? 0,
             saturation: tags.scalar("Saturation") ?? 0,
@@ -142,7 +147,7 @@ public enum XMP {
             crop: tags.hasCrop == false ? nil : cropRect { tags.scalar("Crop\($0)") },
             cropAngle: tags.hasCrop == false ? 0 : tags.scalar("CropAngle") ?? 0,
             rotation: rotation,
-            masks: Self.masks(fromJSON: masks).read)
+            masks: Self.masks(fromJSON: tags.own("Masks")).read)
     }
 
     typealias Judgment = (rating: Int?, flag: Int?, edit: Edit)
@@ -162,10 +167,10 @@ public enum XMP {
         let edit = edit(
             from: Tags(
                 text: { properties.value(.crs, $0) },
-                curve: { properties.items(.crs, $0).compactMap(curvePoint) }),
+                curve: { properties.items(.crs, $0).compactMap(curvePoint) },
+                own: { properties.value(.photopipe, $0) }),
             isRaw: isRaw,
-            rotation: rotation(fromXMP: orientation(in: properties), base: baseOrientation),
-            masks: properties.value(.photopipe, "Masks"))
+            rotation: rotation(fromXMP: orientation(in: properties), base: baseOrientation))
         return (
             validRating(properties.value(.xmp, "Rating")), validFlag(properties.value(.xmpDM, "pick")), edit
         )
@@ -279,9 +284,9 @@ public enum XMP {
         }
     }
 
-    private static func embeddedMasks(in metadata: CGImageMetadata?) -> String? {
+    private static func embeddedOwn(_ name: String, in metadata: CGImageMetadata?) -> String? {
         metadata.flatMap {
-            CGImageMetadataCopyStringValueWithPath($0, nil, "photopipe:Masks" as CFString) as String?
+            CGImageMetadataCopyStringValueWithPath($0, nil, "photopipe:\(name)" as CFString) as String?
         }
     }
 
@@ -317,12 +322,12 @@ public enum XMP {
         let edit = edit(
             from: Tags(
                 text: { texts[$0] },
-                curve: { curves[$0] ?? [] }),
+                curve: { curves[$0] ?? [] },
+                own: { embeddedOwn($0, in: metadata) }),
             isRaw: file.isRaw,
             rotation: rotation(
                 fromXMP: embeddedXMPOrientation(at: url),
-                base: baseOrientation(at: url) ?? 1),
-            masks: embeddedMasks(in: metadata))
+                base: baseOrientation(at: url) ?? 1))
         return (rating, pick, edit)
     }
 
@@ -434,9 +439,11 @@ public enum XMP {
         _ edit: Edit, file: ImageFile, asShot: Renderer.RawDefaults? = nil
     ) throws -> (tags: [TagWrite], exifOrientationPin: Int?) {
         var tags: [TagWrite] = []
-        func integerScalar(_ tag: String, _ value: Double?) {
+        func integerScalar(
+            _ tag: String, _ value: Double?, in namespace: TagWrite.Namespace = .crs
+        ) {
             tags.append(
-                TagWrite(.crs, tag, value.map { .scalar("\(saneInt($0))") } ?? .remove))
+                TagWrite(namespace, tag, value.map { .scalar("\(saneInt($0))") } ?? .remove))
         }
         func curve(_ tag: String, _ points: [CurvePoint]) {
             guard !Curve.isIdentity(points) else {
@@ -476,6 +483,8 @@ public enum XMP {
             tags.append(TagWrite(.crs, "WhiteBalance", .scalar(isCustom ? "Custom" : "As Shot")))
             integerScalar("Temperature", isCustom ? temperature : nil)
             integerScalar("Tint", isCustom ? tint : nil)
+            integerScalar("AsShotTemperature", isCustom ? own.temperature : nil, in: .photopipe)
+            integerScalar("AsShotTint", isCustom ? own.tint : nil, in: .photopipe)
         } else {
             integerScalar("IncrementalTemperature", edit.temperature)
             integerScalar("IncrementalTint", edit.tint)
@@ -522,7 +531,7 @@ public enum XMP {
         encoder.outputFormatting = [.sortedKeys]
         let unread = masks(
             fromJSON: inSidecar
-                ? written?.value(.photopipe, "Masks") : embeddedMasks(in: metadata(at: fileURL))
+                ? written?.value(.photopipe, "Masks") : embeddedOwn("Masks", in: metadata(at: fileURL))
         ).unread
         let known = edit.masks.prefix(maskLimit - unread.count)
         let behind = Dictionary(grouping: unread) { entry in
@@ -575,7 +584,9 @@ public enum XMP {
         let (rating, flag, edit) = embedded(file)
         let unread =
             file.sidecarOnly
-            ? [] : masks(fromJSON: embeddedMasks(in: metadata(at: URL(fileURLWithPath: file.path)))).unread
+            ? []
+            : masks(fromJSON: embeddedOwn("Masks", in: metadata(at: URL(fileURLWithPath: file.path))))
+                .unread
         guard (rating ?? 0) != 0 || (flag ?? 0) != 0 || !edit.isIdentity || !unread.isEmpty
         else { return [] }
         let carriedEdit =
