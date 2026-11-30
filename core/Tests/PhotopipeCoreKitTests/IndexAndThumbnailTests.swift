@@ -28,7 +28,14 @@ private let sampleFiles: [String: [ImageFile]] = [
             path: "/r/misc/x.dng", rel: "x.dng", ext: "dng", size: 5, mtime: 3,
             captured: 1_786_217_068.5,
             exif: Exif(shutter: 1 / 40, aperture: 2, iso: 6400, focal: 35, lens: "FE 35mm F1.8"),
-            enriched: true)
+            enriched: true
+        ).with(
+            removals: Removals(
+                list: [
+                    Removal(
+                        id: "sign", patch: String(repeating: "c", count: 64), x: 10, y: 20,
+                        width: 300, height: 200)
+                ], readable: true))
     ],
 ]
 

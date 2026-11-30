@@ -10,6 +10,8 @@ public final class LibraryService: @unchecked Sendable {
         case pathOutsideRoot(String)
         case invalidRating(Int)
         case invalidFlag(Int)
+        case invalidRemovals(String)
+        case unreadableRemovals(String)
         case invalidProjectName(String)
         case invalidExportName(String)
         case invalidProjectDay(String)
@@ -585,6 +587,30 @@ public final class LibraryService: @unchecked Sendable {
         return EditChange(edit: settled.edit)
     }
 
+    public struct RemovalsChange: Sendable, Encodable {
+        public let removals: Removals
+    }
+
+    public func setRemovals(shoot shootName: String, path: String, removals: [Removal]) throws
+        -> RemovalsChange
+    {
+        let settled = try write(shoot: shootName, path: path) { image in
+            guard image.removals.readable else { throw ServiceError.unreadableRemovals(image.path) }
+            guard Removals.isWhole(removals) else {
+                throw ServiceError.invalidRemovals("not a list of removals this photo can hold")
+            }
+            let kept = Set(image.removals.list.map(\.patch))
+            let missing = removals.map(\.patch).first { patch in
+                !kept.contains(patch)
+                    && !FileManager.default.fileExists(
+                        atPath: Removals.patchURL(patch, forImagePath: image.path).path)
+            }
+            if let missing { throw ServiceError.invalidRemovals("patch \(missing) is not on disk") }
+            try XMP.writeRemovals(removals, file: image)
+        }
+        return RemovalsChange(removals: settled.removals)
+    }
+
     static func projectFolder(name: String) throws -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard FileActions.isUsableName(trimmed) else { throw ServiceError.invalidProjectName(name) }
@@ -684,7 +710,9 @@ public final class LibraryService: @unchecked Sendable {
                 .map { XMP.sidecarURL(forImagePath: $0.path).path })
         let sidecars = Set(doomed.map { XMP.sidecarURL(forImagePath: $0.path).path })
             .subtracting(stillUsed).filter { FileManager.default.fileExists(atPath: $0) }
-        let targets = doomed.map(\.path) + sidecars.sorted()
+        let patches = doomed.map { Removals.folder(forImagePath: $0.path).path }
+            .filter { FileManager.default.fileExists(atPath: $0) }
+        let targets = doomed.map(\.path) + sidecars.sorted() + patches
         guard !targets.isEmpty else { throw ServiceError.unknownImage(paths.first ?? "") }
 
         let trashed = try FileActions.trash(paths: try pathsUnderRoot(targets))
@@ -813,6 +841,12 @@ extension LibraryService.ServiceError: WireError {
             ResponseError(code: "invalid_rating", message: "rating \(rating) not in 0...5")
         case .invalidFlag(let flag):
             ResponseError(code: "invalid_flag", message: "flag \(flag) not in -1...1")
+        case .invalidRemovals(let reason):
+            ResponseError(code: "invalid_removals", message: reason)
+        case .unreadableRemovals(let path):
+            ResponseError(
+                code: "unreadable_removals",
+                message: "\(path) has removals this version of Photopipe cannot read")
         case .invalidProjectName(let name):
             ResponseError(code: "invalid_project_name", message: "\(name) is not a usable project name")
         case .invalidExportName(let message):

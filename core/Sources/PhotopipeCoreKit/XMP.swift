@@ -145,7 +145,7 @@ public enum XMP {
             masks: Self.masks(fromJSON: masks).read)
     }
 
-    typealias Judgment = (rating: Int?, flag: Int?, edit: Edit)
+    typealias Judgment = (rating: Int?, flag: Int?, edit: Edit, removals: Removals)
 
     private static func int(_ text: String?, in range: ClosedRange<Int>) -> Int? {
         text.flatMap { Int($0) }.flatMap { range.contains($0) ? $0 : nil }
@@ -167,7 +167,10 @@ public enum XMP {
             rotation: rotation(fromXMP: orientation(in: properties), base: baseOrientation),
             masks: properties.value(.photopipe, "Masks"))
         return (
-            validRating(properties.value(.xmp, "Rating")), validFlag(properties.value(.xmpDM, "pick")), edit
+            validRating(properties.value(.xmp, "Rating")), validFlag(properties.value(.xmpDM, "pick")), edit,
+            Removals(
+                json: properties.value(.photopipe, "Removals"),
+                reader: properties.value(.photopipe, "Reader"))
         )
     }
 
@@ -279,19 +282,24 @@ public enum XMP {
         }
     }
 
-    private static func embeddedMasks(in metadata: CGImageMetadata?) -> String? {
+    private static func embedded(_ name: String, in metadata: CGImageMetadata?) -> String? {
         metadata.flatMap {
-            CGImageMetadataCopyStringValueWithPath($0, nil, "photopipe:Masks" as CFString) as String?
+            CGImageMetadataCopyStringValueWithPath($0, nil, "photopipe:\(name)" as CFString)
+                as String?
         }
+    }
+
+    private static func embeddedMasks(in metadata: CGImageMetadata?) -> String? {
+        embedded("Masks", in: metadata)
     }
 
     static func embedded(_ file: ImageFile) -> Judgment {
         let url = URL(fileURLWithPath: file.path)
-        guard let metadata = metadata(at: url) else { return (nil, nil, .identity) }
+        guard let metadata = metadata(at: url) else { return (nil, nil, .identity, .none) }
         let rating = validRating(
             CGImageMetadataCopyStringValueWithPath(metadata, nil, "xmp:Rating" as CFString)
                 as String?)
-        guard !file.sidecarOnly else { return (rating, nil, .identity) }
+        guard !file.sidecarOnly else { return (rating, nil, .identity, .none) }
         var pick: Int?
         var texts: [String: String] = [:]
         var curves: [String: [CurvePoint]] = [:]
@@ -323,7 +331,11 @@ public enum XMP {
                 fromXMP: embeddedXMPOrientation(at: url),
                 base: baseOrientation(at: url) ?? 1),
             masks: embeddedMasks(in: metadata))
-        return (rating, pick, edit)
+        return (
+            rating, pick, edit,
+            Removals(
+                json: embedded("Removals", in: metadata), reader: embedded("Reader", in: metadata))
+        )
     }
 
     private static func curvePoints(fromMetadataValue value: Any?) -> [CurvePoint] {
@@ -339,18 +351,20 @@ public enum XMP {
         }
     }
 
-    public static func read(file: ImageFile) -> (rating: Int, flag: Int, edit: Edit) {
+    public static func read(file: ImageFile) -> (
+        rating: Int, flag: Int, edit: Edit, removals: Removals
+    ) {
         let fileURL = URL(fileURLWithPath: file.path)
         let read: Judgment
         if (try? isOwnSidecar(sidecarURL(forImagePath: file.path))) == true {
             read =
                 sidecarData(forImagePath: file.path).map {
                     parse($0, isRaw: file.isRaw, baseOrientation: baseOrientation(at: fileURL) ?? 1)
-                } ?? (nil, nil, .identity)
+                } ?? (nil, nil, .identity, .unreadable)
         } else {
             read = embedded(file)
         }
-        return (read.rating ?? 0, read.flag ?? 0, read.edit)
+        return (read.rating ?? 0, read.flag ?? 0, read.edit, read.removals)
     }
 
     struct TagWrite {
@@ -420,6 +434,20 @@ public enum XMP {
 
     public static func writeFlag(_ flag: Int, file: ImageFile) throws {
         try write(flagTags(flag), clearing: flag == 0, file: file)
+    }
+
+    static func removalTags(_ list: [Removal]) throws -> [TagWrite] {
+        guard !list.isEmpty else {
+            return [TagWrite(.photopipe, "Removals", .remove), TagWrite(.photopipe, "Reader", .remove)]
+        }
+        return [
+            TagWrite(.photopipe, "Removals", .scalar(try Removals.json(list))),
+            TagWrite(.photopipe, "Reader", .scalar("\(Removals.reader)")),
+        ]
+    }
+
+    public static func writeRemovals(_ list: [Removal], file: ImageFile) throws {
+        try write(removalTags(list), clearing: list.isEmpty, file: file)
     }
 
     public static func writeEdit(
@@ -572,14 +600,32 @@ public enum XMP {
     }
 
     static func embeddedTags(_ file: ImageFile) throws -> [TagWrite] {
-        let (rating, flag, edit) = embedded(file)
-        let unread =
-            file.sidecarOnly
-            ? [] : masks(fromJSON: embeddedMasks(in: metadata(at: URL(fileURLWithPath: file.path)))).unread
-        guard (rating ?? 0) != 0 || (flag ?? 0) != 0 || !edit.isIdentity || !unread.isEmpty
+        let (rating, flag, edit, _) = embedded(file)
+        let metadata = file.sidecarOnly ? nil : metadata(at: URL(fileURLWithPath: file.path))
+        let unread = masks(fromJSON: embeddedMasks(in: metadata)).unread
+        let own = ownTags(in: metadata)
+        guard
+            (rating ?? 0) != 0 || (flag ?? 0) != 0 || !edit.isIdentity || !unread.isEmpty
+                || !own.isEmpty
         else { return [] }
         let carriedEdit =
             try edit.isIdentity ? [masksTag(unread.map(\.json))] : editTags(edit, file: file).tags
-        return ratingTags(rating ?? 0) + flagTags(flag ?? 0) + carriedEdit
+        return ratingTags(rating ?? 0) + flagTags(flag ?? 0) + carriedEdit + own
+    }
+
+    private static func ownTags(in metadata: CGImageMetadata?) -> [TagWrite] {
+        guard let metadata else { return [] }
+        var tags: [TagWrite] = []
+        CGImageMetadataEnumerateTagsUsingBlock(metadata, nil, nil) { _, tag in
+            guard
+                CGImageMetadataTagCopyNamespace(tag) as String? == TagWrite.Namespace.photopipe.uri,
+                let name = CGImageMetadataTagCopyName(tag) as String?, name != "Masks",
+                name.wholeMatch(of: /[A-Za-z][A-Za-z0-9]*/) != nil,
+                let value = CGImageMetadataTagCopyValue(tag) as? String
+            else { return true }
+            tags.append(TagWrite(.photopipe, name, .scalar(value)))
+            return true
+        }
+        return tags.sorted { $0.name < $1.name }
     }
 }

@@ -7,6 +7,7 @@ public final class Renderer: @unchecked Sendable {
     public enum RenderError: Error {
         case unreadable(String)
         case encodeFailed
+        case removalsNotDrawn(String)
     }
 
     public struct MaskPick: Encodable, Sendable {
@@ -160,6 +161,9 @@ public final class Renderer: @unchecked Sendable {
         longEdge: Int? = nil, decoderVersion: Int? = nil
     ) throws {
         if let longEdge, !(1...100_000).contains(longEdge) { throw RenderError.encodeFailed }
+        guard file.removals.readable, file.removals.list.isEmpty else {
+            throw RenderError.removalsNotDrawn(file.path)
+        }
         let jpeg = try decodedOnce(
             file: file, edit: edit, decodeEdge: longEdge.map { $0 * 2 }, longEdge: longEdge,
             decoderVersion: decoderVersion

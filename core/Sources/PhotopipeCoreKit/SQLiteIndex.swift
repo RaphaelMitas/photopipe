@@ -14,7 +14,7 @@ public final class SQLiteIndex: @unchecked Sendable {
     private let decoder = JSONDecoder()
     private let path: String
 
-    private static let schema = 7
+    private static let schema = 8
     private static let schemaVersion = schema * 2 + (Masker.isAvailable ? 0 : 1)
 
     public init(path: String) throws {
@@ -64,7 +64,8 @@ public final class SQLiteIndex: @unchecked Sendable {
                 sidecar_mtime REAL NOT NULL DEFAULT 0,
                 captured REAL,
                 exif TEXT,
-                flag INTEGER NOT NULL DEFAULT 0
+                flag INTEGER NOT NULL DEFAULT 0,
+                removals TEXT
             );
             CREATE INDEX IF NOT EXISTS files_shoot ON files(shoot);
             CREATE TABLE IF NOT EXISTS scores (
@@ -150,8 +151,8 @@ public final class SQLiteIndex: @unchecked Sendable {
         let sql = """
             INSERT OR REPLACE INTO files
             (path, shoot, rel, ext, size, mtime, rating, edit, width, height, enriched,
-             sidecar_mtime, captured, exif, flag)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             sidecar_mtime, captured, exif, flag, removals)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """
         try withStatement(sql) { statement in
             for (shoot, files) in filesByShoot {
@@ -172,6 +173,7 @@ public final class SQLiteIndex: @unchecked Sendable {
                     bindDouble(statement, 13, file.captured)
                     try bindJSON(statement, 14, file.exif, unless: .empty)
                     sqlite3_bind_int64(statement, 15, Int64(file.flag))
+                    try bindJSON(statement, 16, file.removals, unless: .none)
                     guard sqlite3_step(statement) == SQLITE_DONE else {
                         throw IndexError.exec(errorMessage)
                     }
@@ -189,7 +191,7 @@ public final class SQLiteIndex: @unchecked Sendable {
 
         let sql = """
             SELECT path, shoot, rel, ext, size, mtime, rating, edit, width, height, enriched,
-                   sidecar_mtime, captured, exif, flag
+                   sidecar_mtime, captured, exif, flag, removals
             FROM files
             """
         return try withStatement(sql) { statement in
@@ -209,6 +211,7 @@ public final class SQLiteIndex: @unchecked Sendable {
                     rating: Int(sqlite3_column_int64(statement, 6)),
                     flag: Int(sqlite3_column_int64(statement, 14)),
                     edit: columnJSON(Edit.self, statement, 7) ?? .identity,
+                    removals: columnJSON(Removals.self, statement, 15) ?? .none,
                     width: Int(sqlite3_column_int64(statement, 8)),
                     height: Int(sqlite3_column_int64(statement, 9)),
                     captured: columnDouble(statement, 12),
