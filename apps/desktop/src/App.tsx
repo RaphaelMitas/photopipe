@@ -48,7 +48,12 @@ import {
   identityEdit,
   isIdentityEdit,
 } from "@/lib/core";
-import { type EditClipboard, pasteEdit, travels } from "@/lib/editClipboard";
+import {
+  type EditClipboard,
+  followShot,
+  pasteEdit,
+  travels,
+} from "@/lib/editClipboard";
 import { useFeatures } from "@/lib/features";
 import { fileName } from "@/lib/fileName";
 import {
@@ -68,6 +73,7 @@ import { flagPref } from "@/lib/pref";
 import {
   cachedImage,
   jobStatus,
+  rawDefaultsQuery,
   useCanMask,
   useEnriched,
   useExportJobs,
@@ -500,7 +506,12 @@ export default function App() {
     (image: ImageFile) => {
       if (!readable(image)) return;
       const edit = editOf(image);
-      setClipboard({ path: image.path, edit, raw: image.isRaw });
+      setClipboard({
+        path: image.path,
+        mtime: image.mtime,
+        edit,
+        raw: image.isRaw,
+      });
       const carried = edit.masks.filter(travels).length;
       const what =
         carried > 0 ? `settings and ${pluralize(carried, "mask")}` : "settings";
@@ -532,17 +543,31 @@ export default function App() {
         toast("Select the photos to paste onto", { id: "clipboard" });
         return;
       }
+      const shot = clipboard.raw
+        ? await queryClient
+            .fetchQuery(
+              rawDefaultsQuery(
+                { path: clipboard.path, mtime: clipboard.mtime, isRaw: true },
+                rawDecoderVersion(),
+              ),
+            )
+            .catch(() => null)
+        : null;
+      const portable = shot
+        ? { ...clipboard, edit: followShot(clipboard.edit, shot) }
+        : clipboard;
       const ready = targets.filter((image) => image.enriched);
       const pasted = new Map<string, Edit>();
       let keptWhiteBalance = 0;
       for (const image of ready) {
         const current = editOf(image);
         const raw = image.isRaw;
-        const next = pasteEdit(current, clipboard, raw);
+        const source = image.path === clipboard.path ? clipboard : portable;
+        const next = pasteEdit(current, source, raw);
         if (editKey(next) === editKey(current)) continue;
         if (
-          next.temperature !== clipboard.edit.temperature ||
-          next.tint !== clipboard.edit.tint
+          next.temperature !== source.edit.temperature ||
+          next.tint !== source.edit.tint
         ) {
           keptWhiteBalance += 1;
         }
@@ -578,7 +603,7 @@ export default function App() {
         { description: notes.length > 0 ? notes.join(" · ") : undefined },
       );
     },
-    [clipboard, editOf, writeEdits],
+    [clipboard, editOf, writeEdits, queryClient],
   );
 
   const [historyOpen, setHistoryOpen] = useState(false);

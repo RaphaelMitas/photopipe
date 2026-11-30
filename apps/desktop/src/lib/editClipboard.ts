@@ -2,9 +2,25 @@ import { type Edit, framing, type Mask } from "./core";
 
 export type EditClipboard = {
   path: string;
+  mtime: number;
   edit: Edit;
   raw: boolean;
 };
+
+type WhiteBalance = Pick<Edit, "temperature" | "tint">;
+
+const isShot = (
+  value: number | null | undefined,
+  shot: number | null | undefined,
+) => value != null && shot != null && Math.abs(value - shot) <= 0.5;
+
+export const followShot = (edit: Edit, shot: WhiteBalance): Edit => ({
+  ...edit,
+  temperature: isShot(edit.temperature, shot.temperature)
+    ? null
+    : edit.temperature,
+  tint: isShot(edit.tint, shot.tint) ? null : edit.tint,
+});
 
 export const travels = (mask: Mask) => mask.source !== "click";
 

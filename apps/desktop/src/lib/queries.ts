@@ -315,15 +315,17 @@ export function usePrefetchRender(file: RenderFile, edit: Edit | undefined) {
   }, [queryClient, file, edit, decoder]);
 }
 
-export function useRawDefaults(file: RenderFile) {
-  const decoderVersion = useRawDecoderVersion();
-  return useQuery({
+export const rawDefaultsQuery = (file: RenderFile, decoderVersion: number) =>
+  queryOptions({
     queryKey: ["rawDefaults", file?.path, file?.mtime, decoderVersion],
     queryFn: file?.isRaw
       ? () => coreRequest("rawDefaults", { path: file.path, decoderVersion })
       : skipToken,
     staleTime: Number.POSITIVE_INFINITY,
   });
+
+export function useRawDefaults(file: RenderFile) {
+  return useQuery(rawDefaultsQuery(file, useRawDecoderVersion()));
 }
 
 const SUPPORT_BATCH = 400;
