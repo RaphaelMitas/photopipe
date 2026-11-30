@@ -83,6 +83,8 @@ public struct ImageFile: Encodable, Equatable, Sendable {
             ?? mtime + Double(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: mtime)))
     }
 
+    var longEdge: CGFloat { CGFloat(max(width, height)) }
+
     var sidecarOnly: Bool {
         sidecarOnlyExtensions.contains(ext.lowercased())
     }

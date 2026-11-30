@@ -10,7 +10,7 @@ public final class Renderer: @unchecked Sendable {
     }
 
     public struct RemovalsNotDrawn: Error, CustomStringConvertible {
-        public let description = "has removals this version of Photopipe cannot draw"
+        public let description = "has removals that cannot be drawn"
     }
 
     public struct MaskPick: Encodable, Sendable {
@@ -21,10 +21,12 @@ public final class Renderer: @unchecked Sendable {
     public struct Preview: Encodable, Sendable {
         public let cachePath: String
         public let unmasked: Bool
+        public let missingRemovals: Bool
     }
 
     private let cache: CacheFolder
     private let masker: Masker
+    private let shelf = PatchShelf()
     private let maskModelArrives: @Sendable () -> Bool
     private let context = CIContext(options: [.cacheIntermediates: true])
     private let exportContext = CIContext(options: [.cacheIntermediates: false])
@@ -85,7 +87,7 @@ public final class Renderer: @unchecked Sendable {
         let decoder = resolvedTag(for: file, requested: decoderVersion)
         let masks = edit.masks.contains(where: \.changesPixels) ? "|m\(Masker.version)" : ""
         let key =
-            "\(pixelStamp(of: file))|\(edit.cacheKey)|\(maxPixel)\(region)\(decoder)\(masks)|v\(Self.pipelineVersion)"
+            "\(pixelStamp(of: file))|\(edit.cacheKey)|\(maxPixel)\(region)\(decoder)\(masks)\(patches(of: file).key)|v\(Self.pipelineVersion)"
         return cache.url(forKey: key)
     }
 
@@ -118,7 +120,22 @@ public final class Renderer: @unchecked Sendable {
                 file: file, edit: edit, maxPixel: maxPixel, viewport: viewport,
                 decoderVersion: decoderVersion)
         }
-        return Preview(cachePath: rendered.path, unmasked: unmasked)
+        return Preview(
+            cachePath: rendered.path, unmasked: unmasked,
+            missingRemovals: !patches(of: file).complete)
+    }
+
+    private func patches(of file: ImageFile) -> (drawn: [DrawnPatch], complete: Bool, key: String) {
+        let drawn = file.removals.list.compactMap { removal in
+            shelf.patch(for: removal, besidePhotoAt: file.path).map {
+                DrawnPatch(removal: removal, patch: $0)
+            }
+        }
+        let key = drawn.map { "\($0.removal.patch)@\($0.removal.x),\($0.removal.y)" }
+        return (
+            drawn, file.removals.readable && drawn.count == file.removals.list.count,
+            key.isEmpty ? "" : "|r\(key.joined(separator: ";"))"
+        )
     }
 
     private func maskedOrBare<Value>(_ edit: Edit, _ render: (Edit) throws -> Value) throws -> (
@@ -145,7 +162,8 @@ public final class Renderer: @unchecked Sendable {
                 ? rawFilter(for: file, maxPixel: maxPixel, decoderVersion: decoderVersion) : nil
             let image = Self.fitted(
                 try sourceImage(
-                    for: file, raw: raw, edit: edit, maxPixel: maxPixel, viewport: viewport),
+                    for: file, raw: raw, edit: edit, maxPixel: maxPixel, viewport: viewport,
+                    patches: patches(of: file).drawn),
                 longEdge: CGFloat(maxPixel))
 
             guard
@@ -164,9 +182,7 @@ public final class Renderer: @unchecked Sendable {
         longEdge: Int? = nil, decoderVersion: Int? = nil
     ) throws {
         if let longEdge, !(1...100_000).contains(longEdge) { throw RenderError.encodeFailed }
-        guard file.removals.readable, file.removals.list.isEmpty else {
-            throw RemovalsNotDrawn()
-        }
+        guard patches(of: file).complete else { throw RemovalsNotDrawn() }
         let jpeg = try decodedOnce(
             file: file, edit: edit, decodeEdge: longEdge.map { $0 * 2 }, longEdge: longEdge,
             decoderVersion: decoderVersion
@@ -209,7 +225,8 @@ public final class Renderer: @unchecked Sendable {
     ) throws -> Output {
         let raw = try file.isRaw ? makeFilter(for: file, decoderVersion: decoderVersion) : nil
         var image = try sourceImage(
-            for: file, raw: raw, edit: edit, maxPixel: decodeEdge, viewport: viewport)
+            for: file, raw: raw, edit: edit, maxPixel: decodeEdge, viewport: viewport,
+            patches: patches(of: file).drawn)
         if let longEdge { image = Self.fitted(image, longEdge: CGFloat(longEdge)) }
         defer { exportContext.clearCaches() }
         guard let output = draw(exportContext, image) else { throw RenderError.encodeFailed }
@@ -222,7 +239,7 @@ public final class Renderer: @unchecked Sendable {
     ) throws -> URL {
         let framing = Edit(crop: edit.crop, cropAngle: edit.cropAngle, rotation: edit.rotation)
         let key =
-            "\(pixelStamp(of: file))|overlay|\(source.rawValue)|\(inverted)|\(framing.cacheKey)|\(maxPixel)\(points.cacheKey)|m\(Masker.version)"
+            "\(pixelStamp(of: file))|overlay|\(source.rawValue)|\(inverted)|\(framing.cacheKey)|\(maxPixel)\(points.cacheKey)\(patches(of: file).key)|m\(Masker.version)"
         return try cache.cachedFile(at: cache.url(forKey: key, pathExtension: "png")) { temp in
             let matte = try matte(for: file, source: source, points: points, inverted: inverted)
             try overlayPNG(of: matte, framing: framing, maxPixel: maxPixel).write(to: temp)
@@ -239,7 +256,10 @@ public final class Renderer: @unchecked Sendable {
             (Double(min(max(fraction, 0), 1)) * 10_000).rounded() / 10_000
         }
         let point = Mask.Point(x: stored(clicked.x), y: stored(clicked.y), include: include)
-        let matte = try masker.found(in: photo, source: .click, points: points + [point])
+        let matte = Self.without(
+            patches(of: file).drawn,
+            in: try masker.found(in: photo, source: .click, points: points + [point]),
+            fullLongEdge: try fullLongEdge(of: file))
         return MaskPick(
             png: try overlayPNG(
                 of: inverted ? matte.applyingFilter("CIColorInvert") : matte, framing: edit,
@@ -263,16 +283,39 @@ public final class Renderer: @unchecked Sendable {
     private func neutral(for file: ImageFile) throws -> CIImage {
         try sourceImage(
             for: file, raw: file.isRaw ? makeFilter(for: file) : nil, edit: .identity,
-            maxPixel: Masker.inputLongEdge)
+            maxPixel: Masker.inputLongEdge, patches: [])
     }
 
     private func matte(
         for file: ImageFile, source: Mask.Source, points: [Mask.Point], inverted: Bool
     ) throws -> CIImage {
-        let matte = try masker.matte(for: pixelStamp(of: file), source: source, points: points) {
+        let cut = try masker.matte(for: pixelStamp(of: file), source: source, points: points) {
             try neutral(for: file)
         }
+        let matte = Self.without(
+            patches(of: file).drawn, in: cut, fullLongEdge: try fullLongEdge(of: file))
         return inverted ? matte.applyingFilter("CIColorInvert") : matte
+    }
+
+    private func fullLongEdge(of file: ImageFile) throws -> CGFloat {
+        guard !file.enriched, !file.removals.list.isEmpty else { return file.longEdge }
+        return try linearStage(of: file, drawing: []).longEdge
+    }
+
+    private static func without(
+        _ patches: [DrawnPatch], in matte: CIImage, fullLongEdge: CGFloat
+    ) -> CIImage {
+        guard !patches.isEmpty else { return matte }
+        let scale = matte.longEdge / fullLongEdge
+        let nothing = CIImage(color: .black).cropped(to: matte.extent)
+        let removed = patches.reduce(nothing) { removed, patch in
+            patch.coverage(in: matte.extent, scale: scale).applyingFilter(
+                "CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: removed])
+        }
+        return nothing.applyingFilter(
+            "CIBlendWithRedMask",
+            parameters: [kCIInputBackgroundImageKey: matte, kCIInputMaskImageKey: removed]
+        ).cropped(to: matte.extent)
     }
 
     public func rawDefaults(for file: ImageFile, decoderVersion: Int? = nil) throws -> RawDefaults? {
@@ -286,11 +329,12 @@ public final class Renderer: @unchecked Sendable {
 
     private func sourceImage(
         for file: ImageFile, raw cached: CachedFilter?, edit: Edit, maxPixel: Int?,
-        viewport: CropRect? = nil
+        viewport: CropRect? = nil, patches: [DrawnPatch]
     ) throws -> CIImage {
         var image: CIImage
         if let cached {
             let filter = cached.filter
+            let stamp = patches.isEmpty ? "" : pixelStamp(of: file)
             let output = lock.withLock {
                 let scale = Self.sourceScale(
                     for: edit, orientedSize: cached.orientedSizeBeforeScaling, maxPixel: maxPixel,
@@ -303,6 +347,14 @@ public final class Renderer: @unchecked Sendable {
                     let denoise = edit.denoise.map { min(max($0, 0), 100) / 100 }
                     filter.luminanceNoiseReductionAmount = Float(denoise ?? cached.defaults.denoise)
                 }
+                filter.linearSpaceFilter =
+                    patches.isEmpty
+                    ? nil
+                    : stage(
+                        drawing: patches, scale: CGFloat(scale), turn: filter.orientation,
+                        fitKey:
+                            "\(stamp)|\(filter.decoderVersion.rawValue)|\(scale)|\(filter.neutralTemperature)|\(filter.neutralTint)|\(filter.luminanceNoiseReductionAmount)",
+                        gain: Float(pow(2, edit.exposure)))
                 return filter.outputImage
             }
             guard let output else { throw RenderError.unreadable(file.path) }
@@ -319,8 +371,9 @@ public final class Renderer: @unchecked Sendable {
             guard !base.extent.isEmpty else { throw RenderError.unreadable(file.path) }
             let scale = Self.sourceScale(
                 for: edit, orientedSize: base.extent.size, maxPixel: maxPixel, viewport: viewport)
+            let filled = patches.reduce(base) { $1.drawn(over: $0, scale: 1) }
             image = Self.incremental(
-                Self.fitted(base, longEdge: base.longEdge * CGFloat(scale)), edit)
+                Self.fitted(filled, longEdge: base.longEdge * CGFloat(scale)), edit)
         }
         for mask in edit.masks where mask.changesPixels {
             let local = mask.adjust.edit
@@ -337,6 +390,54 @@ public final class Renderer: @unchecked Sendable {
                 .cropped(to: image.extent)
         }
         return Self.framed(graded(image, edit), edit, viewport: viewport)
+    }
+
+    func linearStage(of file: ImageFile, drawing removals: [Removal]) throws -> CIImage {
+        let patches = removals.compactMap { removal in
+            shelf.patch(for: removal, besidePhotoAt: file.path).map {
+                DrawnPatch(removal: removal, patch: $0)
+            }
+        }
+        guard patches.count == removals.count else { throw RemovalsNotDrawn() }
+        guard file.isRaw else {
+            guard
+                let source = CGImageSourceCreateWithURL(
+                    URL(fileURLWithPath: file.path) as CFURL, nil)
+            else { throw RenderError.unreadable(file.path) }
+            let base = CIImage(
+                cgImageSource: source, index: 0, options: [.applyOrientationProperty: true])
+            guard !base.extent.isEmpty else { throw RenderError.unreadable(file.path) }
+            return patches.reduce(base) { $1.drawn(over: $0, scale: 1) }
+        }
+        let filter = try makeFilter(for: file).filter
+        let stage = PatchStage()
+        stage.turn = Int32(filter.orientation.rawValue)
+        var upright: CIImage?
+        stage.draw = { image in
+            let drawn = patches.reduce(image) { $1.drawn(over: $0, scale: 1) }
+            upright = drawn
+            return drawn
+        }
+        filter.linearSpaceFilter = stage
+        guard filter.outputImage != nil, let upright else { throw RenderError.unreadable(file.path) }
+        return upright
+    }
+
+    private func stage(
+        drawing patches: [DrawnPatch], scale: CGFloat, turn: CGImagePropertyOrientation,
+        fitKey: String, gain: Float
+    ) -> PatchStage {
+        let stage = PatchStage()
+        stage.turn = Int32(turn.rawValue)
+        stage.draw = { [shelf] upright in
+            patches.reduce(upright) { image, patch in
+                let unexposed = shelf.fit(for: "\(fitKey)|\(patch.removal.patch)") {
+                    patch.matrix(matching: upright, scale: scale).map { $0 / gain }
+                }
+                return patch.drawn(over: image, scale: scale, matrix: unexposed.map { $0 * gain })
+            }
+        }
+        return stage
     }
 
     private static func incremental(_ source: CIImage, _ edit: Edit) -> CIImage {
