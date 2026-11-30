@@ -666,6 +666,12 @@ export default function App() {
     "settings.paste": () => (openShoot ? pasteSettings(pasteTargets) : false),
     "export.open": () => (openShoot ? openExport() : false),
     "editPanel.toggle": editPanelPref.toggle,
+    "crop.enter": () => {
+      if (!loupePhoto) return false;
+      editPanelPref.set(true);
+      masks.select(null);
+      crop.enter();
+    },
     "mask.add": () => {
       if (!canMask) return false;
       editPanelPref.set(true);

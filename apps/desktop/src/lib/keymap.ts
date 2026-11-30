@@ -143,6 +143,12 @@ const DEFINITIONS = {
     contexts: ["loupe"],
     keys: ["y"],
   },
+  "crop.enter": {
+    label: "Crop & straighten",
+    group: "Loupe",
+    contexts: ["loupe"],
+    keys: ["c"],
+  },
   "mask.add": {
     label: "Add a mask",
     group: "Loupe",

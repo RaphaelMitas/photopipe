@@ -43,3 +43,23 @@ test("tooltips can be switched off, and ⌘/ lists what works here", async ({
   await page.waitForTimeout(600);
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 });
+
+test("C crops from the loupe with the panel hidden or a mask picked", async ({
+  page,
+}) => {
+  await openZell(page);
+  await page.getByTestId("thumb").first().click();
+  await page.keyboard.press("e");
+  await expect(page.getByTestId("enter-crop")).toHaveCount(0);
+  await page.keyboard.press("c");
+  await expect(page.getByTestId("crop-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("enter-crop")).toBeVisible();
+  await expect(page.getByTestId("loupe")).toBeVisible();
+
+  await page.keyboard.press("m");
+  await page.getByTestId("mask-chip-subject").click();
+  await expect(page.getByTestId("enter-crop")).toHaveCount(0);
+  await page.keyboard.press("c");
+  await expect(page.getByTestId("crop-panel")).toBeVisible();
+});
