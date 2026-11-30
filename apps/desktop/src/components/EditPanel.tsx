@@ -262,7 +262,10 @@ export function EditPanel({
             </Group>
           </div>
           <Separator />
-          <div inert={cropping} className={cn(cropping && "opacity-40")}>
+          <div
+            inert={cropping || remove.busy}
+            className={cn(cropping && "opacity-40")}
+          >
             <Group
               id="masks"
               title="Masks"

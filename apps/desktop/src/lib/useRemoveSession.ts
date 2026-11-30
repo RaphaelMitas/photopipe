@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import type { ImageFile, MaskPoint, Removal } from "./core";
+import type { useRecordedWrites } from "./useRecordedWrites";
 import type { SelectionOwner } from "./useSelectionTool";
 
-type Writes = {
-  fillRemovals: (path: string, selections: MaskPoint[][]) => Promise<void>;
-  cancelFill: (path: string) => Promise<unknown>;
-  deleteRemoval: (path: string, kept: Removal[]) => Promise<void>;
-};
+type Writes = Pick<
+  ReturnType<typeof useRecordedWrites>,
+  "fillRemovals" | "cancelFill" | "deleteRemoval"
+>;
 
 export const reason = (error: unknown) =>
   String(error).replace(/^[a-z_]+: /, "");
@@ -29,7 +29,7 @@ export function useRemoveSession(
 
   const path = loupePhoto?.path ?? null;
   const open = panelOpen && path !== null && openOn === path;
-  if (openOn !== null && !open && filling === null) setOpenOn(null);
+  if (openOn !== null && !open) setOpenOn(null);
   const draft = (path && drafts[path]) || [];
   const busy = filling !== null || deleting;
 
@@ -57,19 +57,18 @@ export function useRemoveSession(
 
   return {
     open,
+    ready,
     draft,
     filling: path !== null && filling === path,
     busy,
     refusal: refused?.path === path ? refused.why : null,
     selecting,
     toggle: () => {
-      if (!path || busy) return;
+      if (!path) return;
       if (!open) onOpen();
       setOpenOn(open ? null : path);
     },
-    close: () => {
-      if (!busy) setOpenOn(null);
-    },
+    close: () => setOpenOn(null),
     drop: () => setDraft([]),
     undo: () => {
       if (!open || busy || !latest) return false;

@@ -229,6 +229,6 @@ export function useRecordedWrites(shoot: string | null) {
       ),
     cancelFill: removalWrites.cancel,
     deleteRemoval: (path: string, kept: Removal[]) =>
-      changeRemovals(path, "undone", () => removalWrites.set(path, kept)),
+      changeRemovals(path, "deleted", () => removalWrites.set(path, kept)),
   };
 }

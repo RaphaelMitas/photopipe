@@ -457,7 +457,8 @@ export function useRemovalWrites(shoot: string | null) {
     ) => {
       const written = await writeAfterOthers(path, write);
       patchImage(queryClient, shoot, path, written);
-      void queryClient.invalidateQueries({ queryKey: imagesKey(shoot) });
+      if (xmpWritesInFlight(queryClient) > 0) markStale(queryClient, shoot);
+      else void queryClient.invalidateQueries({ queryKey: imagesKey(shoot) });
       return written.removals.list;
     };
     return {

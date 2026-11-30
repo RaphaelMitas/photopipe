@@ -482,18 +482,16 @@ export default function App() {
   const crop = useCropSession(loupePhoto, loupeEdit, changeEdit);
   const cropping = crop.draft !== null;
   const fillReady = useFillModel().model?.state === "ready";
-  const closeRemove = useRef(() => {});
   const masks = useMaskSession(
     loupePhoto,
     loupeEdit,
     changeEdit,
     editOpen,
-    () => closeRemove.current(),
+    () => remove.close(),
   );
   const remove = useRemoveSession(loupePhoto, writes, fillReady, editOpen, () =>
     masks.select(null),
   );
-  closeRemove.current = remove.close;
   const select = useSelectionTool(remove.selecting ?? masks.selecting);
   const canMask = useCanMask();
 
@@ -630,6 +628,7 @@ export default function App() {
   );
   const travel = useCallback(
     (direction: HistoryDirection) => {
+      if (remove.busy) return;
       flushEdit();
       void stepHistory(direction, showPhoto).then((entry) => {
         if (!entry) return;
@@ -637,10 +636,11 @@ export default function App() {
         toast(`${verb} ${historyLabel(entry)}`, { id: "history" });
       });
     },
-    [flushEdit, showPhoto],
+    [flushEdit, showPhoto, remove.busy],
   );
   const jump = useCallback(
     (entry: HistoryEntry | null) => {
+      if (remove.busy) return;
       flushEdit();
       if (entry) showPhoto(entry);
       void jumpHistory(entry).then((steps) => {
@@ -650,7 +650,7 @@ export default function App() {
         });
       });
     },
-    [flushEdit, showPhoto],
+    [flushEdit, showPhoto, remove.busy],
   );
 
   useEffect(() => {
@@ -676,9 +676,8 @@ export default function App() {
       setSheetContext(activeContext());
       setSheetOpen(true);
     },
-    "history.undo": () =>
-      remove.busy || remove.undo() || (openShoot ? travel("undo") : false),
-    "history.redo": () => remove.busy || (openShoot ? travel("redo") : false),
+    "history.undo": () => remove.undo() || (openShoot ? travel("undo") : false),
+    "history.redo": () => (openShoot ? travel("redo") : false),
     "history.show": () => (openShoot ? setHistoryOpen((open) => !open) : false),
     "settings.copy": () => (copySource ? copySettings(copySource) : false),
     "settings.paste": () => (openShoot ? pasteSettings(pasteTargets) : false),

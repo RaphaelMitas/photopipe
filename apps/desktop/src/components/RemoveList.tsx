@@ -63,7 +63,7 @@ export function RemoveList({ image, edit, remove, select }: Props) {
         >
           Remove
         </AddButton>
-      ) : fill.model?.state === "ready" ? (
+      ) : remove.ready ? (
         <div data-testid="remove-field" className="mt-1 flex flex-col gap-1.5">
           <SelectionField tool={select} />
           <FieldHint onCancel={remove.filling ? remove.cancel : remove.close}>

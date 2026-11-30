@@ -78,6 +78,7 @@ const noSelect: SelectionTool = { owner: null, mode: null, arm: vi.fn() };
 
 const noRemove: RemoveSession = {
   open: false,
+  ready: true,
   draft: [],
   filling: false,
   busy: false,

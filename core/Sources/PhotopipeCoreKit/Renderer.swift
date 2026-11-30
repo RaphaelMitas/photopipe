@@ -432,16 +432,16 @@ public final class Renderer: @unchecked Sendable {
     ) -> PatchStage {
         let stage = PatchStage()
         stage.turn = Int32(turn.rawValue)
+        let placed = patches.map { "\($0.removal.patch)@\($0.removal.x),\($0.removal.y)" }
         stage.draw = { [shelf] upright in
-            patches.reduce(upright) { image, patch in
-                let removal = patch.removal
-                let unexposed = shelf.fit(
-                    for: "\(fitKey)|\(removal.patch)@\(removal.x),\(removal.y)"
-                ) {
-                    patch.matrix(matching: image, scale: scale)?.map { $0 / gain }
+            patches.indices.reduce(upright) { image, index in
+                let drawnSoFar = placed.prefix(index + 1).joined(separator: ";")
+                let unexposed = shelf.fit(for: "\(fitKey)|\(drawnSoFar)") {
+                    patches[index].matrix(matching: image, scale: scale)?.map { $0 / gain }
                         ?? DrawnPatch.identity
                 }
-                return patch.drawn(over: image, scale: scale, matrix: unexposed.map { $0 * gain })
+                return patches[index].drawn(
+                    over: image, scale: scale, matrix: unexposed.map { $0 * gain })
             }
         }
         return stage
