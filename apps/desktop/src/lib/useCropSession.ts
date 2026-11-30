@@ -23,9 +23,11 @@ export function useCropSession(
     draft,
     set,
     enter: () => {
-      if (loupePhoto) {
-        set(draftFromEdit(edit, loupePhoto.width, loupePhoto.height));
+      if (!loupePhoto) return;
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
       }
+      set(draftFromEdit(edit, loupePhoto.width, loupePhoto.height));
     },
     apply: () => {
       if (!draft || !loupePhoto) return;

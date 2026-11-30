@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { centerOf } from "./hit-at";
 import { openZell } from "./open-shoot";
 
 test("a swapped key flags in the loupe, shows in the tooltip and survives a reload", async ({
@@ -64,7 +65,7 @@ test("C crops from the loupe with the panel hidden or a mask picked", async ({
   await expect(page.getByTestId("crop-panel")).toBeVisible();
 });
 
-test("C waits until a held slider is let go, so a mask's drag never lands on the photo", async ({
+test("a mask's slider drag or focus never lands on the photo when C starts a crop", async ({
   page,
 }) => {
   await openZell(page);
@@ -72,10 +73,7 @@ test("C waits until a held slider is let go, so a mask's drag never lands on the
   await page.keyboard.press("m");
   await page.getByTestId("mask-chip-subject").click();
   const exposure = page.getByTestId("exposure").getByRole("slider");
-  const box = await exposure.boundingBox();
-  if (!box) throw new Error("The exposure slider has no box");
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const { x, y } = await centerOf(exposure);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 30, y, { steps: 5 });
@@ -83,9 +81,9 @@ test("C waits until a held slider is let go, so a mask's drag never lands on the
   await page.mouse.move(x + 80, y, { steps: 5 });
   await page.mouse.up();
   await expect(page.getByTestId("crop-panel")).toHaveCount(0);
-
-  await page.getByRole("button", { name: "Photo", exact: true }).click();
-  await expect(exposure).toHaveAttribute("aria-valuenow", "0");
   await page.keyboard.press("c");
   await expect(page.getByTestId("crop-panel")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect(exposure).toHaveAttribute("aria-valuenow", "0");
 });

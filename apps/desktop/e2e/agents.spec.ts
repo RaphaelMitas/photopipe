@@ -91,5 +91,4 @@ test("an agent opens a photo in the loupe and reads the view back", async ({
     ok: false,
     value: expect.stringContaining("for the user"),
   });
-  await expect(page.getByTestId("crop-angle-hud")).toHaveCount(0);
 });

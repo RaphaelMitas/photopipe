@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { centerOf } from "./hit-at";
 import { openShoot, openZell } from "./open-shoot";
 
 async function rate(
@@ -376,13 +377,11 @@ test("a slider drag is one history entry, and undo walks back to its photo", asy
   await expect(page.getByTestId("loupe-name")).toHaveText("DSC00832.ARW");
 
   const thumb = page.getByTestId("exposure").getByRole("slider");
-  const box = await thumb.boundingBox();
-  if (!box) throw new Error("no exposure slider");
-  const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width / 2, y);
+  const { x, y } = await centerOf(thumb);
+  await page.mouse.move(x, y);
   await page.mouse.down();
   for (const dx of [10, 20, 30, 40]) {
-    await page.mouse.move(box.x + box.width / 2 + dx, y);
+    await page.mouse.move(x + dx, y);
   }
   await page.waitForTimeout(700);
   await expect(page.getByTestId("history-undo")).toBeDisabled();

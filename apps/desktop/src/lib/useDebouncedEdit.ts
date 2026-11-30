@@ -70,7 +70,10 @@ export function useDebouncedEdit(
   );
 
   const holding = useCallback(() => held.current, []);
-  const busy = useCallback(() => held.current || pending.current !== null, []);
+  const busy = useCallback(
+    () => holding() || pending.current !== null,
+    [holding],
+  );
 
   return { draft, scrub, flush, cancel, hold, holding, busy };
 }
