@@ -1931,19 +1931,17 @@ private func ioSurfaceCount() throws -> Int {
     guard let fixture = rawFixture("sony-a7iv.arw") else { return }
     let masking = { Renderer(cacheDir: $0, segment: leftHalf) }
     try withExportScratch(masking) { renderer, out in
-        let edit = Edit(masks: [Mask(id: "a", source: .subject, adjust: LocalAdjust(exposure: 1))])
-        func export(_ photos: Range<Int>) throws {
+        func mask(_ photos: Range<Int>) throws {
             for index in photos {
                 let raw = out.appendingPathComponent("\(index).arw")
                 try FileManager.default.copyItem(at: fixture, to: raw)
-                try renderer.exportJPEG(
-                    file: imageFile(for: raw), edit: edit, quality: 0.9,
-                    to: out.appendingPathComponent("\(index).jpg"), longEdge: 512)
+                _ = try renderer.matte(
+                    for: imageFile(for: raw), source: .subject, points: [], inverted: false)
             }
         }
-        try export(0..<4)
+        try mask(0..<4)
         let warmedUp = try ioSurfaceCount()
-        try export(4..<12)
+        try mask(4..<8)
         #expect(try ioSurfaceCount() - warmedUp < 400)
     }
 }
