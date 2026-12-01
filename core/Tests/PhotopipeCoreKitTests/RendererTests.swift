@@ -53,7 +53,10 @@ private func tempCacheDir() -> URL {
         .appendingPathComponent("photopipe-render-tests-\(UUID().uuidString)")
 }
 
-private func withExportScratch(_ body: (Renderer, URL) throws -> Void) throws {
+private func withExportScratch(
+    _ makeRenderer: (URL) -> Renderer = Renderer.init(cacheDir:),
+    _ body: (Renderer, URL) throws -> Void
+) throws {
     let cacheDir = tempCacheDir()
     let out = tempCacheDir()
     defer {
@@ -61,7 +64,7 @@ private func withExportScratch(_ body: (Renderer, URL) throws -> Void) throws {
         try? FileManager.default.removeItem(at: out)
     }
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-    try body(Renderer(cacheDir: cacheDir), out)
+    try body(makeRenderer(cacheDir), out)
 }
 
 @Test func renderAppliesExposureInRawPipeline() throws {
@@ -1913,4 +1916,32 @@ private func roughMask(white: [CGRect], in photo: CGRect) -> RoughMask {
     #expect(
         try abs(meanLuminance(of: masked, region: right) - meanLuminance(of: plain, region: right))
             <= 1)
+}
+
+private func ioSurfaceCount() throws -> Int {
+    let summary = try FileActions.run(
+        "/usr/bin/vmmap", ["--summary", "\(ProcessInfo.processInfo.processIdentifier)"]
+    ).output
+    let row = try #require(
+        summary.split(separator: "\n").first { $0.split(separator: " ").first == "IOSurface" })
+    return try #require(row.split(separator: " ").last.flatMap { Int($0) })
+}
+
+@Test func maskingRawAfterRawLeavesNoSurfacesBehind() throws {
+    guard let fixture = rawFixture("sony-a7iv.arw") else { return }
+    let masking = { Renderer(cacheDir: $0, segment: leftHalf) }
+    try withExportScratch(masking) { renderer, out in
+        func mask(_ photos: Range<Int>) throws {
+            for index in photos {
+                let raw = out.appendingPathComponent("\(index).arw")
+                try FileManager.default.copyItem(at: fixture, to: raw)
+                _ = try renderer.matte(
+                    for: imageFile(for: raw), source: .subject, points: [], inverted: false)
+            }
+        }
+        try mask(0..<4)
+        let warmedUp = try ioSurfaceCount()
+        try mask(4..<8)
+        #expect(try ioSurfaceCount() - warmedUp < 400)
+    }
 }

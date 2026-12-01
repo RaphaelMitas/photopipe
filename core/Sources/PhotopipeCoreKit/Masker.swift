@@ -56,6 +56,7 @@ struct Masker {
     func brightPhoto(for pixelStamp: String, neutral: () throws -> CIImage) throws -> CIImage {
         try brightened.photo(for: pixelStamp) {
             let photo = try neutral()
+            defer { photoContext.clearCaches() }
             guard
                 let drawn = photoContext.createCGImage(
                     photo, from: photo.extent, format: .RGBAh,

@@ -35,7 +35,7 @@ private func storePhoto(_ name: String) -> URL {
     _ = try service.setRoot(
         path: root.path, indexPath: caches.appendingPathComponent("index.sqlite").path)
 
-    let found = try #require(try service.faces(ids: ["Shoot/DSC03455.jpg"]).first?.faces)
+    let found = try #require(try service.faces(ids: ["Shoot/DSC03455.jpg"], wait: 300).first?.faces)
     #expect(found.count == 1)
     let face = try #require(found.first)
     #expect((0.3...0.7).contains((face.box.left + face.box.right) / 2))
