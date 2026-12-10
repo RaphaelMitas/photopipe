@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "1.4.5"
+version = "1.5.0"
 dependencies = [
  "objc2",
  "objc2-foundation",
