@@ -56,13 +56,13 @@ impl Relay {
     fn serve(&self, input: impl BufRead) {
         for line in input.lines() {
             let Ok(line) = line else { break };
-            if let Some(answer) = respond(&line, |message| self.handle(message, &line)) {
+            if let Some(answer) = respond(&line, |message| self.handle(message)) {
                 send(&self.out, &answer);
             }
         }
     }
 
-    fn handle(&self, message: &Value, line: &str) -> Option<Value> {
+    fn handle(&self, message: &Value) -> Option<Value> {
         let method = message["method"].as_str()?;
         let id = message.get("id")?.clone();
         let params = &message["params"];
@@ -76,20 +76,20 @@ impl Relay {
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": tools::list(access) })),
-            "tools/call" if self.forward(&id, line) => return None,
+            "tools/call" if self.forward(message) => return None,
             "tools/call" => Ok(tools::failure(CLOSED)),
             _ => Err((-32601, format!("unknown method {method}"))),
         };
         Some(reply(id, result))
     }
 
-    fn forward(&self, id: &Value, line: &str) -> bool {
+    fn forward(&self, call: &Value) -> bool {
         let mut app = self.app.lock().unwrap();
-        if app.as_mut().is_some_and(|open| open.send(id, line)) {
+        if app.as_mut().is_some_and(|open| open.send(call)) {
             return true;
         }
         *app = self.connect();
-        app.as_mut().is_some_and(|open| open.send(id, line))
+        app.as_mut().is_some_and(|open| open.send(call))
     }
 
     fn connect(&self) -> Option<App> {
@@ -119,9 +119,10 @@ impl Relay {
 }
 
 impl App {
-    fn send(&mut self, id: &Value, line: &str) -> bool {
+    fn send(&mut self, call: &Value) -> bool {
+        let id = &call["id"];
         self.waiting.lock().unwrap().push(id.clone());
-        if writeln!(self.writer, "{line}").is_ok() {
+        if writeln!(self.writer, "{call}").is_ok() {
             return true;
         }
         let mut waiting = self.waiting.lock().unwrap();
@@ -192,7 +193,7 @@ mod tests {
         }
 
         fn ask(&self, message: Value) -> Option<Value> {
-            self.relay.handle(&message, &message.to_string())
+            self.relay.handle(&message)
         }
 
         fn names(&self) -> Vec<String> {
