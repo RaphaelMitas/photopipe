@@ -1,5 +1,5 @@
 use super::access::AccessStore;
-use super::server::reply;
+use super::server::{reply, respond};
 use super::tools;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, Write};
@@ -16,8 +16,7 @@ const ACCESS_POLL: Duration = Duration::from_secs(2);
 
 const CLOSED: &str = "Photopipe is not open. Ask the user to open it, then try again.";
 
-const QUIT: &str =
-    "Photopipe quit before it answered. Ask the user to open it again, then try again.";
+const QUIT: &str = "Photopipe closed before it answered, so the call may or may not have gone through. Ask the user to open Photopipe, then check before trying again.";
 
 type Out = Arc<Mutex<dyn Write + Send>>;
 
@@ -57,14 +56,7 @@ impl Relay {
     fn serve(&self, input: impl BufRead) {
         for line in input.lines() {
             let Ok(line) = line else { break };
-            if line.trim().is_empty() {
-                continue;
-            }
-            let answer = match serde_json::from_str::<Value>(&line) {
-                Ok(message) => self.handle(&message, &line),
-                Err(e) => Some(reply(Value::Null, Err((-32700, e.to_string())))),
-            };
-            if let Some(answer) = answer {
+            if let Some(answer) = respond(&line, |message| self.handle(message, &line)) {
                 send(&self.out, &answer);
             }
         }
@@ -129,11 +121,13 @@ impl Relay {
 impl App {
     fn send(&mut self, id: &Value, line: &str) -> bool {
         self.waiting.lock().unwrap().push(id.clone());
-        let sent = writeln!(self.writer, "{line}").is_ok();
-        if !sent {
-            self.waiting.lock().unwrap().retain(|waiting| waiting != id);
+        if writeln!(self.writer, "{line}").is_ok() {
+            return true;
         }
-        sent
+        let mut waiting = self.waiting.lock().unwrap();
+        let answered_as_quit = !waiting.contains(id);
+        waiting.retain(|waiting| waiting != id);
+        answered_as_quit
     }
 }
 
@@ -309,12 +303,23 @@ mod tests {
     fn a_call_reaches_the_open_app_and_its_answer_comes_back() {
         let harness = Harness::new("open", seeing(See::Details));
         let bridge = Arc::new(Bridge::new(|_| Err("no window in tests".into())));
-        Server::new(Arc::clone(&harness.access), bridge)
-            .listen(&harness.socket)
-            .unwrap();
+        let app = Server::new(Arc::clone(&harness.access), bridge);
+        app.listen(&harness.socket).unwrap();
+        assert!(
+            app.listen(&harness.socket).is_err(),
+            "a second Photopipe must not take over a live socket"
+        );
         assert!(harness.call(4, "look").is_none());
         let answer = harness.hears(r#""id":4"#).expect("the app answered");
         assert!(error_text(&answer).contains("Settings"));
+
+        harness.access.set(Access {
+            see: See::Pictures,
+            act: Act::Cull,
+        });
+        assert!(harness.call(5, "trash").is_none());
+        let answer = harness.hears(r#""id":5"#).expect("the app answered");
+        assert!(error_text(&answer).contains("do everything"));
     }
 
     #[test]
@@ -328,7 +333,7 @@ mod tests {
         assert!(harness.call(5, "look").is_none());
         app.join().unwrap();
         let answer = harness.hears(r#""id":5"#).expect("the relay answered");
-        assert!(error_text(&answer).contains("quit"));
+        assert!(error_text(&answer).contains("closed before it answered"));
 
         std::fs::remove_file(&harness.socket).unwrap();
         assert!(error_text(&harness.call(6, "look").unwrap()).contains("not open"));

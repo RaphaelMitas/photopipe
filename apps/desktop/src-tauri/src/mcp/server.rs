@@ -58,23 +58,16 @@ impl Server {
         let writer = Arc::new(Mutex::new(writer));
         for line in BufReader::new(stream).lines() {
             let Ok(line) = line else { break };
-            if line.trim().is_empty() {
-                continue;
-            }
             let (server, writer) = (Arc::clone(&self), Arc::clone(&writer));
             thread::spawn(move || {
-                let reply = match serde_json::from_str::<Value>(&line) {
-                    Ok(message) => server.handle(&message),
-                    Err(e) => Some(reply(Value::Null, Err((-32700, e.to_string())))),
-                };
-                if let Some(reply) = reply {
+                if let Some(reply) = respond(&line, |message| server.handle(message)) {
                     send(&writer, &reply);
                 }
             });
         }
     }
 
-    pub fn handle(&self, message: &Value) -> Option<Value> {
+    fn handle(&self, message: &Value) -> Option<Value> {
         let method = message["method"].as_str()?;
         let id = message.get("id")?.clone();
         let result = match method {
@@ -82,6 +75,16 @@ impl Server {
             _ => Err((-32601, format!("unknown method {method}"))),
         };
         Some(reply(id, result))
+    }
+}
+
+pub fn respond(line: &str, handle: impl FnOnce(&Value) -> Option<Value>) -> Option<Value> {
+    if line.trim().is_empty() {
+        return None;
+    }
+    match serde_json::from_str::<Value>(line) {
+        Ok(message) => handle(&message),
+        Err(e) => Some(reply(Value::Null, Err((-32700, e.to_string())))),
     }
 }
 
@@ -98,60 +101,5 @@ fn send(writer: &Mutex<UnixStream>, message: &Value) {
     let mut writer = writer.lock().unwrap();
     if writeln!(writer, "{message}").is_err() {
         let _ = writer.shutdown(std::net::Shutdown::Both);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::access::{Access, Act, See};
-    use super::*;
-    use crate::defaults::{remove_suite, test_suite};
-
-    fn server(tag: &str, access: Access) -> (Arc<Server>, String) {
-        let suite = test_suite(&format!("mcp-{tag}"));
-        let store = Arc::new(AccessStore::load(Some(&suite)));
-        store.set(access);
-        let bridge = Arc::new(Bridge::new(|_| Err("no window in tests".into())));
-        (Server::new(store, bridge), suite)
-    }
-
-    fn refusal(server: &Server, tool: &str) -> String {
-        let answer = server
-            .handle(&json!({
-                "jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                "params": { "name": tool, "arguments": { "photos": ["a/b.jpg"] } }
-            }))
-            .unwrap();
-        assert_eq!(answer["result"]["isError"], true);
-        answer["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    }
-
-    #[test]
-    fn a_tool_above_the_level_is_refused_with_the_setting_to_change() {
-        let details = Access {
-            see: See::Details,
-            act: Act::Off,
-        };
-        let (server, suite) = server("refused", details);
-        assert!(refusal(&server, "look").contains("Settings"));
-        server.access.set(Access {
-            see: See::Pictures,
-            act: Act::Cull,
-        });
-        assert!(refusal(&server, "trash").contains("do everything"));
-        remove_suite(&suite);
-    }
-
-    #[test]
-    fn a_second_server_does_not_take_over_a_live_socket() {
-        let (server, suite) = server("socket", Access::default());
-        let path = std::env::temp_dir().join(format!("pp-mcp-{}.sock", std::process::id()));
-        server.listen(&path).unwrap();
-        assert!(server.listen(&path).is_err());
-        let _ = std::fs::remove_file(&path);
-        remove_suite(&suite);
     }
 }
