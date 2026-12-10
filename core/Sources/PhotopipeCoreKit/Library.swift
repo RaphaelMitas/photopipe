@@ -11,7 +11,10 @@ private let readableExtensions: [(ext: String, raw: Bool)] = {
     let readable = Set(CGImageSourceCopyTypeIdentifiers() as? [String] ?? [])
     return readable.compactMap(UTType.init).flatMap { $0.tags[.filenameExtension] ?? [] }
         .compactMap { ext in
-            guard let type = UTType(filenameExtension: ext), readable.contains(type.identifier)
+            let claimants =
+                [UTType(filenameExtension: ext)].compactMap { $0 }
+                + UTType.types(tag: ext, tagClass: .filenameExtension, conformingTo: nil)
+            guard let type = claimants.first(where: { readable.contains($0.identifier) })
             else { return nil }
             let raw = type.conforms(to: .rawImage)
             return raw || photoTypes.contains(where: type.conforms) ? (ext, raw) : nil

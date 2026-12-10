@@ -1110,18 +1110,23 @@ private func oklab(_ rgb: [Double]) -> (lightness: Double, chroma: Double, hue: 
     #expect(try renderer.rawDefaults(for: imageFile(for: jpegURL)) == nil)
 }
 
-@Test func newestDecoderVersionIsUsed() throws {
+@Test func newestDecoderThatRendersIsUsed() throws {
     guard let fixture = rawFixture("sony-a7iv.arw") else { return }
     let cacheDir = tempCacheDir()
     defer { try? FileManager.default.removeItem(at: cacheDir) }
     let renderer = Renderer(cacheDir: cacheDir)
 
     let fresh = try #require(CIRAWFilter(imageURL: fixture))
-    let newest = try #require(fresh.supportedDecoderVersions.last)
+    let systemDefault = fresh.decoderVersion
+    let newest = try #require(
+        fresh.supportedDecoderVersions.last { version in
+            fresh.decoderVersion = version
+            return fresh.outputImage != nil
+        })
     let ours = try renderer.makeFilter(for: try imageFile(for: fixture)).filter
 
     #expect(ours.decoderVersion == newest)
-    if fresh.decoderVersion == newest {
+    if systemDefault == newest {
         print("NOTE: this Mac has no decoder newer than \(newest.rawValue)")
     }
 }
@@ -1207,10 +1212,11 @@ private var hasNoNeuralEngine: Bool {
         contentsOf: renderer.render(file: file, edit: Edit(denoise: 0), maxPixel: native))
     let full = try Data(
         contentsOf: renderer.render(file: file, edit: Edit(denoise: 100), maxPixel: native))
-    withKnownIssue("this Mac has no Neural Engine to denoise with") {
+    let decoder = try renderer.makeFilter(for: file).filter.decoderVersion
+    withKnownIssue("RAW 9 denoises on a Neural Engine this Mac lacks") {
         #expect(off.count > full.count, "the denoise slider must reach the decoder")
     } when: {
-        hasNoNeuralEngine
+        hasNoNeuralEngine && Renderer.isVersion(decoder, 9)
     }
 }
 
