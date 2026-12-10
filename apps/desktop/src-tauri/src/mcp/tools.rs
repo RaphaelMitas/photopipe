@@ -137,7 +137,7 @@ pub fn instructions(access: Access) -> String {
     if access.see == See::Off {
         return "Photopipe has agent access turned off. The user can turn it on in Photopipe > Settings > Agents, then reconnect.".into();
     }
-    let mut text = "Photopipe is a photo culling and editing app on this Mac. Photo ids look like \"<shoot>/<file>\": get them from list_photos, then pass them to the other tools. The tools work only while the Photopipe app is open; when it is closed they ask the user to open it.".to_owned();
+    let mut text = "Photopipe is a photo culling and editing app on this Mac. Photo ids look like \"<shoot>/<file>\": get them from list_photos, then pass them to the other tools. The tools work only while the Photopipe app is open; when it is closed they fail, so ask the user to open it.".to_owned();
     if access.act > Act::Off {
         text.push_str(" Changes go through the app the user is looking at: open a shoot with show before rating, flagging or editing in it. Ratings, flags and edits are each one step in the app's history, so the user can undo them.");
     }
