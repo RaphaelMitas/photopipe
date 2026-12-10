@@ -2,7 +2,6 @@ use crate::defaults;
 use objc2::rc::Retained;
 use objc2_foundation::NSUserDefaults;
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
 
 const KEY: &str = "agentAccess";
 
@@ -32,18 +31,14 @@ pub struct Access {
     pub act: Act,
 }
 
-type Listener = Box<dyn Fn() + Send>;
-
 pub struct AccessStore {
     defaults: Retained<NSUserDefaults>,
-    listeners: Mutex<Vec<Listener>>,
 }
 
 impl AccessStore {
     pub fn load(suite: Option<&str>) -> Self {
         AccessStore {
             defaults: defaults::open(suite),
-            listeners: Mutex::new(Vec::new()),
         }
     }
 
@@ -52,19 +47,7 @@ impl AccessStore {
     }
 
     pub fn set(&self, access: Access) {
-        let listeners = self.listeners.lock().unwrap();
-        if self.get() == access {
-            return;
-        }
         defaults::write(&self.defaults, KEY, &access);
-        for listener in listeners.iter() {
-            listener();
-        }
-    }
-
-    #[cfg_attr(not(agents), allow(dead_code))]
-    pub fn on_change(&self, listener: impl Fn() + Send + 'static) {
-        self.listeners.lock().unwrap().push(Box::new(listener));
     }
 }
 
@@ -72,27 +55,18 @@ impl AccessStore {
 mod tests {
     use super::*;
     use crate::defaults::{remove_suite, test_suite};
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
 
     #[test]
-    fn access_starts_off_survives_a_relaunch_and_announces_only_real_changes() {
+    fn access_starts_off_and_survives_a_relaunch() {
         let suite = test_suite("agent-access");
         let store = AccessStore::load(Some(&suite));
         assert_eq!(store.get().see, See::Off);
 
-        let heard = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&heard);
-        store.on_change(move || {
-            counter.fetch_add(1, Ordering::SeqCst);
-        });
         let pictures = Access {
             see: See::Pictures,
             act: Act::Cull,
         };
         store.set(pictures);
-        store.set(pictures);
-        assert_eq!(heard.load(Ordering::SeqCst), 1);
         assert_eq!(AccessStore::load(Some(&suite)).get(), pictures);
 
         AccessStore::load(Some(&suite)).set(Access::default());
