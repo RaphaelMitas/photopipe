@@ -137,7 +137,7 @@ pub fn instructions(access: Access) -> String {
     if access.see == See::Off {
         return "Photopipe has agent access turned off. The user can turn it on in Photopipe > Settings > Agents, then reconnect.".into();
     }
-    let mut text = "Photopipe is a photo culling and editing app on this Mac. Photo ids look like \"<shoot>/<file>\": get them from list_photos, then pass them to the other tools.".to_owned();
+    let mut text = "Photopipe is a photo culling and editing app on this Mac. Photo ids look like \"<shoot>/<file>\": get them from list_photos, then pass them to the other tools. The tools work only while the Photopipe app is open; when it is closed they ask the user to open it.".to_owned();
     if access.act > Act::Off {
         text.push_str(" Changes go through the app the user is looking at: open a shoot with show before rating, flagging or editing in it. Ratings, flags and edits are each one step in the app's history, so the user can undo them.");
     }
@@ -209,8 +209,12 @@ pub fn call(params: &Value, store: &AccessStore, bridge: &Bridge) -> Result<Valu
         });
     Ok(match outcome {
         Ok(content) => json!({ "content": content, "isError": false }),
-        Err(message) => json!({ "content": [text(message)], "isError": true }),
+        Err(message) => failure(message),
     })
+}
+
+pub fn failure(message: impl Into<String>) -> Value {
+    json!({ "content": [text(message)], "isError": true })
 }
 
 fn text(text: impl Into<String>) -> Value {
