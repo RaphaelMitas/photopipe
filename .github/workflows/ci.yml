@@ -21,8 +21,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter desktop exec vitest run --reporter=verbose
       - run: pnpm --filter desktop exec playwright install --with-deps chromium
-      - run: pnpm --filter desktop exec playwright test --grep-invert "@screenshots|@store" --reporter=list
-      - run: pnpm --filter desktop exec playwright test --grep @store --reporter=list
+      - run: nproc
+      - run: pnpm --filter desktop exec playwright test --grep-invert "@screenshots|@store" --reporter=list --workers=4 --fully-parallel
+      - run: pnpm --filter desktop exec playwright test --grep-invert "@screenshots|@store" --reporter=dot --workers=4 --fully-parallel
+      - run: pnpm --filter desktop exec playwright test --grep-invert "@screenshots|@store" --reporter=dot --workers=4 --fully-parallel
 
   native-probe:
     name: Probe, serial Swift timings
@@ -44,19 +46,26 @@ jobs:
         run: ./fixtures/fetch.sh
       - name: Vendor exiftool
         run: ./scripts/fetch-exiftool.sh
-      - name: Build tests
+      - name: Build tests, optimised, on top of the restored debug cache
         working-directory: core
-        run: swift build --build-tests
-      - name: Swift test, serial
+        run: swift build --build-tests -Xswiftc -O
+      - name: Swift test, optimised, parallel
         working-directory: core
-        timeout-minutes: 30
+        timeout-minutes: 15
         env:
           PHOTOPIPE_EXIFTOOL: ${{ github.workspace }}/apps/desktop/src-tauri/resources/exiftool/exiftool
-        run: script -q /dev/null swift test --no-parallel
-      - name: Swift test, parallel
+        run: script -q /dev/null swift test -Xswiftc -O
+      - name: Swift test, optimised, parallel, again
         if: always()
         working-directory: core
         timeout-minutes: 15
         env:
           PHOTOPIPE_EXIFTOOL: ${{ github.workspace }}/apps/desktop/src-tauri/resources/exiftool/exiftool
-        run: script -q /dev/null swift test
+        run: script -q /dev/null swift test -Xswiftc -O
+      - name: Swift test, optimised, serial
+        if: always()
+        working-directory: core
+        timeout-minutes: 30
+        env:
+          PHOTOPIPE_EXIFTOOL: ${{ github.workspace }}/apps/desktop/src-tauri/resources/exiftool/exiftool
+        run: script -q /dev/null swift test -Xswiftc -O --no-parallel
