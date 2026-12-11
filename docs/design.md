@@ -254,3 +254,5 @@ protocol doesn't have yet; until then the job shows an indeterminate state.
   whole person; naming a part ("hair", "dress") comes after.
 - **A catalogue.** Still the founding rule: the SQLite index is a rebuildable
   cache, never a source of truth.
+
+Probe line, never merged.
