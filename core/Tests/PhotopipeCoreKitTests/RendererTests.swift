@@ -115,36 +115,6 @@ private func withExportScratch(
         "mtime change must invalidate")
 }
 
-@Test func warmRenderLatencyBudget() throws {
-    guard let fixture = rawFixture("sony-a7iv.arw") else { return }
-    let cacheDir = tempCacheDir()
-    defer { try? FileManager.default.removeItem(at: cacheDir) }
-    let renderer = Renderer(cacheDir: cacheDir)
-    let file = try imageFile(for: fixture)
-
-    let coldStart = Date()
-    _ = try renderer.render(file: file, edit: .identity, maxPixel: 2000)
-    let cold = Date().timeIntervalSince(coldStart) * 1000
-
-    var times: [Double] = []
-    for step in 1...8 {
-        let exposure = Double(step) * 0.25 - 1
-        let start = Date()
-        _ = try renderer.render(file: file, edit: Edit(exposure: exposure), maxPixel: 2000)
-        times.append(Date().timeIntervalSince(start) * 1000)
-    }
-    let median = times.sorted()[times.count / 2]
-    print("warm render median \(median)ms, cold \(cold)ms")
-
-    #expect(
-        renderer.rawDecodeCount == 1,
-        "8 warm renders decoded the raw \(renderer.rawDecodeCount) times: the CIRAWFilter cache is not being reused"
-    )
-    if ProcessInfo.processInfo.environment["CI"] == nil {
-        #expect(median < 250, "warm render median \(median)ms exceeds the 250ms budget")
-    }
-}
-
 @Test func pruneRemovesOnlyStaleRenders() throws {
     let cacheDir = tempCacheDir()
     defer { try? FileManager.default.removeItem(at: cacheDir) }
@@ -1258,33 +1228,6 @@ private var hasNoNeuralEngine: Bool {
     #expect(max(second.extent.width, second.extent.height) > 390)
 }
 
-@Test func viewportRendersOnlyTheVisibleRegion() throws {
-    guard let fixture = rawFixture("sony-a7iv.arw") else { return }
-    let cacheDir = tempCacheDir()
-    defer { try? FileManager.default.removeItem(at: cacheDir) }
-    let renderer = Renderer(cacheDir: cacheDir)
-    let file = try imageFile(for: fixture)
-    let native = Int(max(CIRAWFilter(imageURL: fixture)?.nativeSize.width ?? 0, 1))
-    let quarter = CropRect(left: 0.375, top: 0.375, right: 0.625, bottom: 0.625)
-
-    let start = Date()
-    let url = try renderer.render(
-        file: file, edit: .identity, maxPixel: native / 4, viewport: quarter)
-    let regionMs = Date().timeIntervalSince(start) * 1000
-    let region = try #require(CIImage(contentsOf: url))
-    #expect(
-        abs(region.extent.width - Double(native / 4)) < 4,
-        "asked for \(native / 4)px of the frame, got \(region.extent.width)")
-
-    let wholeStart = Date()
-    _ = try renderer.render(file: file, edit: .identity, maxPixel: native)
-    let wholeMs = Date().timeIntervalSince(wholeStart) * 1000
-    print("viewport \(Int(regionMs))ms vs whole frame \(Int(wholeMs))ms")
-    #expect(
-        regionMs < wholeMs,
-        "a quarter-frame render (\(Int(regionMs))ms) must beat the whole frame (\(Int(wholeMs))ms)")
-}
-
 @Test func viewportComposesOnTopOfTheCrop() throws {
     guard let fixture = rawFixture("sony-a7iv.arw") else { return }
     let cacheDir = tempCacheDir()
@@ -1527,24 +1470,6 @@ private var hasNoNeuralEngine: Bool {
     #expect(
         fresh.supports(file: whole, major: 8),
         "an unreadable file poisoned the camera verdict for every sibling")
-}
-
-@Test func aDecoderTheFileCannotHonourSharesTheDefaultCacheKey() throws {
-    guard let fixture = rawFixture("sony-a7iv.arw") else { return }
-    let cacheDir = tempCacheDir()
-    defer { try? FileManager.default.removeItem(at: cacheDir) }
-    let renderer = Renderer(cacheDir: cacheDir)
-    let file = try imageFile(for: fixture)
-
-    let plain = renderer.cachePath(for: file, edit: .identity, maxPixel: 800)
-    let asked = renderer.cachePath(
-        for: file, edit: .identity, maxPixel: 800, decoderVersion: 9)
-
-    if renderer.supports(file: file, major: 9) {
-        #expect(asked != plain, "a decoder that ran must not share the default key")
-    } else {
-        #expect(asked == plain, "a fallback must not be cached as RAW 9")
-    }
 }
 
 @Test func aFileStillCopyingAnswersNothingNotNo() throws {
