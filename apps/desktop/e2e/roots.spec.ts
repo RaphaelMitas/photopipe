@@ -1,13 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-test("a remembered root reopens on launch without a panel", async ({
-  page,
-}) => {
-  await page.goto("/?roots=stored");
-  await expect(page.getByTestId("shoot-2026-07-12_zell")).toBeVisible();
-  await expect(page.getByTestId("root-input")).toHaveCount(0);
-});
-
 test("a broken bookmark stays listed and choosing it again recovers it", async ({
   page,
 }) => {

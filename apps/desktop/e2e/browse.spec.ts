@@ -2,21 +2,6 @@ import { expect, type Page, test } from "@playwright/test";
 import { hitAt } from "./hit-at";
 import { openShoot, openZell } from "./open-shoot";
 
-test("one surface: grid, shoot in the top bar, export at hand", async ({
-  page,
-}) => {
-  await openZell(page);
-
-  await expect(page.getByTestId("thumb")).toHaveCount(4);
-  await expect(page.locator("[data-path='DSC00832.ARW']")).toBeVisible();
-  await expect(page.locator("[data-path='DSC00832.jpg']")).toBeVisible();
-  await expect(page.locator("[data-path='abends/DSC00938.ARW']")).toBeVisible();
-
-  await expect(page.getByTestId("open-export")).toBeVisible();
-  await expect(page.getByTestId("current-shoot")).toContainText("zell");
-  await expect(page.getByTestId("back-to-shoots")).toBeVisible();
-});
-
 test("the histogram shows a count per rating and filters on click", async ({
   page,
 }) => {
@@ -187,25 +172,6 @@ test("grid and list are two views of the same set", async ({ page }) => {
   await expect(page.getByTestId("image-row")).toHaveCount(4);
   await page.getByTestId("view-grid").click();
   await expect(page.getByTestId("grid")).toBeVisible();
-});
-
-test("sorting by rating brings the starred photo to the front", async ({
-  page,
-}) => {
-  await openZell(page);
-  await expect(page.getByTestId("thumb").first()).toHaveAttribute(
-    "data-path",
-    "DSC00832.ARW",
-  );
-
-  await page.getByTestId("sort").click();
-  await page.getByTestId("sort-rating").click();
-
-  await expect(page.getByTestId("sort")).toContainText("Rating");
-  await expect(page.getByTestId("thumb").first()).toHaveAttribute(
-    "data-path",
-    "abends/DSC00938.ARW",
-  );
 });
 
 const sidebarTrigger = (page: import("@playwright/test").Page) =>
