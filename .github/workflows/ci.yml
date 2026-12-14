@@ -15,6 +15,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+      - name: Find the tests this change can reach
+        id: reach
+        run: ./scripts/ci-tests-in-reach.sh
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -24,15 +29,24 @@ jobs:
       - run: pnpm check
       - run: pnpm typecheck
       - run: pnpm --filter desktop test
+        if: steps.reach.outputs.web == 'true'
       - run: pnpm --filter desktop exec playwright install --with-deps chromium
+        if: steps.reach.outputs.web == 'true'
       - run: pnpm --filter desktop e2e
+        if: steps.reach.outputs.web == 'true'
       - run: pnpm --filter desktop store-screenshots
+        if: steps.reach.outputs.web == 'true'
 
   native:
     name: Swift, Rust & app build (macOS)
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+      - name: Find the tests this change can reach
+        id: reach
+        run: ./scripts/ci-tests-in-reach.sh
       - uses: ./.github/actions/setup-desktop
         with:
           components: clippy
@@ -58,6 +72,7 @@ jobs:
         run: ./scripts/fetch-exiftool.sh
       # a pty, so the log streams test by test and a hang shows which one never finished
       - name: Swift test
+        if: steps.reach.outputs.swift == 'true'
         working-directory: core
         timeout-minutes: 15
         env:

@@ -164,6 +164,13 @@ macOS and the iPad simulator, a simulator build of the iPad app, `cargo test`,
 then builds a real `.app` and smoke tests it. Caches: pnpm, cargo, SwiftPM,
 raw fixtures, vendored exiftool.
 
+On a pull request a test suite runs only when the change can reach it.
+`scripts/ci-tests-in-reach.sh` names the paths that cannot reach `swift test`
+(the apps, the JS packages, docs) and the ones that cannot reach Vitest and
+Playwright (the core, the Rust shell, the website, docs). A change to anything
+it does not name runs both, and so does every push to main. Lint, typecheck,
+clippy, `cargo test` and the builds always run.
+
 CI and every release job use the `xcode-27` image's default Xcode, so the
 shipped apps link the 27 SDKs and carry masking. The core needs Xcode 26 or
 later to build: it relies on Core Image types being Sendable.
