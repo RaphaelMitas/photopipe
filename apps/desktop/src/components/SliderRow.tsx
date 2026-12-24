@@ -107,7 +107,8 @@ export function SliderRow({
         onValueChange={([next]) => onValue(next)}
         trackClassName={cn("data-horizontal:h-1.5", trackClassName)}
         rangeClassName="bg-transparent"
-        className="**:data-[slot=slider-thumb]:size-3 pointer-coarse:h-11 pointer-coarse:touch-pan-y pointer-coarse:**:data-[slot=slider-thumb]:size-5"
+        className="**:data-[slot=slider-thumb]:size-3 pointer-coarse:h-11 pointer-coarse:**:data-[slot=slider-thumb]:size-5"
+        style={{ touchAction: "pan-y" }}
         {...scrub}
       />
     </div>
