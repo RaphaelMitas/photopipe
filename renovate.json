@@ -1,40 +1,10 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [":semanticCommits"],
   "packageRules": [
     {
       "description": "tauri, @tauri-apps/*, tauri-build, tauri-plugin-* move in lockstep across npm and cargo, so their majors stay together",
       "groupName": "tauri",
       "matchPackageNames": ["/tauri/"],
-      "matchUpdateTypes": ["major"]
-    },
-    {
-      "description": "Group React",
-      "groupName": "react",
-      "matchPackageNames": [
-        "react",
-        "react-dom",
-        "@types/react",
-        "@types/react-dom"
-      ],
-      "matchUpdateTypes": ["major"]
-    },
-    {
-      "description": "Group Next.js",
-      "groupName": "nextjs",
-      "matchPackageNames": ["next", "/^@next//"],
-      "matchUpdateTypes": ["major"]
-    },
-    {
-      "description": "Group Tailwind CSS",
-      "groupName": "tailwindcss",
-      "matchPackageNames": ["/^@tailwindcss//", "/^tailwindcss$/"],
-      "matchUpdateTypes": ["major"]
-    },
-    {
-      "description": "Group Tanstack",
-      "groupName": "tanstack",
-      "matchPackageNames": ["/^@tanstack//"],
       "matchUpdateTypes": ["major"]
     },
     {
@@ -52,18 +22,6 @@
       "description": "Group test tooling",
       "groupName": "test-tooling",
       "matchPackageNames": ["/^@testing-library//", "/^@playwright//", "jsdom"],
-      "matchUpdateTypes": ["major"]
-    },
-    {
-      "description": "Group Fontsource",
-      "groupName": "fontsource",
-      "matchPackageNames": ["/^@fontsource/"],
-      "matchUpdateTypes": ["major"]
-    },
-    {
-      "description": "Group type definitions and automerge them, majors included",
-      "groupName": "types",
-      "matchPackageNames": ["/^@types//"],
       "matchUpdateTypes": ["major"]
     }
   ]
