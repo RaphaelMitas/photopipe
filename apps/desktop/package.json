@@ -33,19 +33,19 @@
   },
   "devDependencies": {
     "@photopipe/tsconfig": "workspace:*",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.5",
-    "@tauri-apps/cli": "2.13.0",
+    "@tauri-apps/cli": "2.13.1",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "6.3.1",
-    "jsdom": "31.2.0",
+    "jsdom": "31.3.0",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
-    "vite": "8.4.2",
+    "vite": "8.4.5",
     "vitest": "5.1.2"
   }
 }
