@@ -10,12 +10,7 @@
     {
       "description": "Group Vite and Vitest",
       "groupName": "vite",
-      "matchPackageNames": [
-        "/^vite$/",
-        "/^vitest$/",
-        "/^@vitejs//",
-        "/^@vitest//"
-      ],
+      "matchPackageNames": ["/^vite$/", "/^vitest$/", "/^@vitejs//"],
       "matchUpdateTypes": ["major"]
     },
     {
