@@ -222,11 +222,11 @@ importers:
   apps/desktop:
     dependencies:
       '@fontsource-variable/inter':
-        specifier: 5.3.2
-        version: 5.3.2
+        specifier: 6.0.0
+        version: 6.0.0
       '@fontsource-variable/montserrat':
-        specifier: 5.3.1
-        version: 5.3.1
+        specifier: 6.0.0
+        version: 6.0.0
       '@photopipe/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -652,11 +652,11 @@ packages:
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
-  '@fontsource-variable/inter@5.3.2':
-    resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
+  '@fontsource-variable/inter@6.0.0':
+    resolution: {integrity: sha512-sMmOXLk3u91uicB3uoUosbHxmCsVDkUmoLLWerjtW84E7GM7+l7UWnL88QpLGBu+Q+LSVGRUAke1POLzaTCFng==}
 
-  '@fontsource-variable/montserrat@5.3.1':
-    resolution: {integrity: sha512-KlgXE1upHkZ4oVuzjI1RgIvHweICnltgti0Z5UA+Yq9bUuHb/1KL9NSeQlqNWLFNmvyfoeffak00DBmW1XfQRg==}
+  '@fontsource-variable/montserrat@6.0.0':
+    resolution: {integrity: sha512-7vhFDzT3bpJRaAhGkoM7PiQrWnvxmv0O0phCUL08QZFc7/mi9RASQTEraGcOD74SpDU6POL3tEQqX+GJhRchvQ==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -3815,9 +3815,9 @@ snapshots:
 
   '@floating-ui/utils@0.2.13': {}
 
-  '@fontsource-variable/inter@5.3.2': {}
+  '@fontsource-variable/inter@6.0.0': {}
 
-  '@fontsource-variable/montserrat@5.3.1': {}
+  '@fontsource-variable/montserrat@6.0.0': {}
 
   '@img/colour@1.1.0': {}
 
